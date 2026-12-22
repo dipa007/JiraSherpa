@@ -5,6 +5,10 @@ import uuid
 from datetime import datetime, timezone
 from typing import Literal
 
+import secrets
+from pathlib import Path
+from jira_sherpa.persistence.repositories.team_config import TeamConfigRepository
+
 import typer
 from rich.console import Console
 from rich.table import Table
@@ -77,3 +81,57 @@ def doctor(
 
     if issues:
         raise typer.Exit(code=2)
+
+
+@app.command()
+def setup(
+    env_path: Path = typer.Option(Path(".env"), "--env-path", help="Target .env file path"),
+) -> None:
+    """Guided interactive setup for Jira, MCP, LLM, and approval secrets."""
+    jira_url = typer.prompt("Jira site URL (leave blank for mock-only)", default="")
+    mcp_cmd = typer.prompt("MCP server command (leave blank for mock-only)", default="")
+    llm_provider = typer.prompt("LLM provider (mock/openai/deepseek/groq)", default="mock")
+    llm_key = typer.prompt("LLM API key (leave blank if using mock)", default="", hide_input=True)
+    approver_id = typer.prompt("Your authorized approver ID (e.g. Jira Account ID)", default="local-lead")
+
+    approval_secret = secrets.token_hex(32)
+    content = (
+        f"APP_ENV=development\n"
+        f"APP_LOG_LEVEL=INFO\n"
+        f"JSHERPA_TEAM_CONFIG=./config/team.yaml\n"
+        f"JSHERPA_DB_URL=sqlite:///./data/jira_sherpa.db\n"
+        f"JIRA_SITE_URL={jira_url}\n"
+        f"MCP_SERVER_COMMAND={mcp_cmd}\n"
+        f"LLM_PROVIDER={llm_provider}\n"
+        f"LLM_API_KEY={llm_key}\n"
+        f"APPROVAL_SECRET={approval_secret}\n"
+        f"AUTHORIZED_APPROVERS={approver_id}\n"
+        f"WRITE_MODE_ENABLED=false\n"
+    )
+    env_path.write_text(content, encoding="utf-8")
+    console.print(f"[green]Saved configuration to {env_path}[/green] (WRITE_MODE_ENABLED=false).")
+    console.print("Next: run [bold]jsherpa doctor --mock[/bold] or [bold]jsherpa init --project PROJ --mock[/bold].")
+
+
+@app.command()
+def init(
+    project: str = typer.Option(..., "--project", help="Jira project key (e.g. PROJ)"),
+    config: Path = typer.Option(Path("./config/team.yaml"), "--config", help="Team YAML path"),
+    sync: bool = typer.Option(False, "--sync", help="Merge new Jira users without overwriting skills/WIP"),
+    mock: bool = typer.Option(False, "--mock", help="Use deterministic mock Jira data"),
+) -> None:
+    """Auto-generate or sync config/team.yaml from Jira project users."""
+    if not mock:
+        console.print("[red]ERROR:[/red] Live MCP user sync requires a configured MCP server. Use --mock for offline init.")
+        raise typer.Exit(code=3)
+
+    gateway = MockJiraGateway()
+    users = gateway.list_project_users(project)
+    repo = TeamConfigRepository(config)
+    policy = repo.build_or_sync_from_users(project_key=project, users=users, sync=sync)
+    saved_path = repo.save_policy(policy)
+
+    console.print(
+        f"[green]Initialized team policy:[/green] {saved_path} "
+        f"({len(policy.members)} members synced for {project})"
+    )

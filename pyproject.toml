@@ -9,6 +9,7 @@ dependencies = [
     "pydantic-settings>=2.7.0",
     "pyyaml>=6.0.2",
     "rich>=13.9.0",
+    "mcp>=2.4.0",
 ]
 
 [project.optional-dependencies]
@@ -36,3 +37,13 @@ pythonpath = ["src"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+
+
+dependencies = [
+    "typer>=0.15.0",
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.7.0",
+    "pyyaml>=6.0.2",
+    "rich>=13.9.0",
+    "mcp>=1.2.0",
+]

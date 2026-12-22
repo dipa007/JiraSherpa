@@ -1,0 +1,47 @@
+# Jira Sherpa Team Policy (auto-generated via `jsherpa init`)
+# Edit skills, component_ownership, capacity_points, and wip_limit as needed.
+project_key: PROJ
+capacity_unit: story_points
+sprint_duration_days: 14
+policy_version: '1.0'
+source: jsherpa_init
+updated_at: '2026-12-22T19:19:13.488893Z'
+thresholds:
+  stale_days: 3
+  high_wip_ratio: 0.85
+  max_unestimated_ratio: 0.25
+scoring_weights:
+  skill_fit: 0.45
+  component_ownership: 0.3
+  capacity_fit: 0.25
+members:
+- member_key: aarav_mehta
+  jira_account_id: acc-dev-1
+  display_name: Aarav Mehta
+  active: true
+  skills: []
+  component_ownership: []
+  capacity_points: 10.0
+  wip_limit: 3
+  source: jira_mcp_sync
+  updated_at: '2026-12-22T19:19:13.488893Z'
+- member_key: priya_nair
+  jira_account_id: acc-dev-2
+  display_name: Priya Nair
+  active: true
+  skills: []
+  component_ownership: []
+  capacity_points: 10.0
+  wip_limit: 3
+  source: jira_mcp_sync
+  updated_at: '2026-12-22T19:19:13.488893Z'
+- member_key: rohan_das
+  jira_account_id: acc-dev-3
+  display_name: Rohan Das
+  active: false
+  skills: []
+  component_ownership: []
+  capacity_points: 10.0
+  wip_limit: 3
+  source: jira_mcp_sync
+  updated_at: '2026-12-22T19:19:13.488893Z'
