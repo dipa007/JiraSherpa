@@ -481,3 +481,20 @@ def ask(
         since=decision.since,
     )
     _run_workflow_cli(req, config, mock, output_format)
+
+@app.command("serve")
+def serve(
+    host: str = typer.Option("127.0.0.1", "--host", help="Bind host"),
+    port: int = typer.Option(8000, "--port", help="Bind port"),
+    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    mock: bool = typer.Option(False, "--mock", help="Run web UI against mock Jira/LLM"),
+) -> None:
+    """Start the Jira Sherpa FastAPI web UI and control-plane API."""
+    import uvicorn
+    from jira_sherpa.web.api import create_app
+
+    console.print(
+        f"[green]Starting Jira Sherpa UI[/green] at http://{host}:{port} "
+        f"(mode={'mock' if mock else 'live'})"
+    )
+    uvicorn.run(create_app(mock=mock, config_path=config), host=host, port=port)

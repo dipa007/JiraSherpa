@@ -203,6 +203,9 @@ class WorkflowRunner:
             )
 
         workloads = calculate_member_workloads(issues, policy)
+        if all(i.key != target.key for i in issues):
+            issues.append(target)
+        
         ranked = self._assignment.rank_candidates(target, policy, workloads)
         findings = [c.model_dump() for c in ranked]
         proposals: list[ActionProposalPreview] = []

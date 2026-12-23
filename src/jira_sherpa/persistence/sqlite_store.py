@@ -225,3 +225,15 @@ class GovernanceStore:
             )
             for r in rows
         ]
+    def list_proposals(self, limit: int = 25) -> list[ActionProposal]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id FROM action_proposals ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        proposals: list[ActionProposal] = []
+        for row in rows:
+            prop = self.get_proposal(row[0])
+            if prop:
+                proposals.append(prop)
+        return proposals

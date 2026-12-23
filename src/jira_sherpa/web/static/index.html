@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Jira Sherpa — Controlled AI Agile Co-Pilot</title>
+  <style>
+    :root {
+      --bg: #0f172a; --card: #1e293b; --border: #334155; --text: #e2e8f0;
+      --muted: #94a3b8; --accent: #38bdf8; --ok: #22c55e; --warn: #f59e0b; --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--text); }
+    header { display: flex; justify-content: space-between; align-items: center; padding: 14px 24px; border-bottom: 1px solid var(--border); background: #0b1220; }
+    .brand { font-size: 18px; font-weight: 700; letter-spacing: 0.3px; }
+    .badges { display: flex; gap: 8px; flex-wrap: wrap; }
+    .badge { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); }
+    .badge.ok { border-color: var(--ok); color: var(--ok); }
+    .badge.warn { border-color: var(--warn); color: var(--warn); }
+    .layout { display: grid; grid-template-columns: 1.5fr 1fr; gap: 18px; padding: 20px 24px; max-width: 1440px; margin: 0 auto; }
+    @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+    .card h2 { margin: 0 0 12px; font-size: 15px; color: var(--accent); text-transform: uppercase; letter-spacing: 0.6px; }
+    .row { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+    input, button { font: inherit; border-radius: 6px; border: 1px solid var(--border); padding: 8px 12px; }
+    input { background: #0f172a; color: var(--text); flex: 1; min-width: 120px; }
+    button { background: #2563eb; color: #fff; border: none; cursor: pointer; font-weight: 600; }
+    button:hover { filter: brightness(1.1); }
+    button:disabled { opacity: 0.5; cursor: wait; }
+    button.secondary { background: #334155; }
+    button.approve { background: #16a34a; }
+    button.apply { background: #d97706; }
+    .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .chip { font-size: 12px; background: #0f172a; color: var(--muted); border: 1px solid var(--border); padding: 4px 9px; border-radius: 999px; cursor: pointer; }
+    .chip:hover { color: var(--text); border-color: var(--accent); }
+    .output { background: #0b1220; border: 1px solid var(--border); border-radius: 8px; padding: 14px; white-space: pre-wrap; line-height: 1.5; font-size: 14px; max-height: 460px; overflow-y: auto; }
+    .banner { padding: 10px 12px; border-radius: 6px; margin-bottom: 10px; font-size: 13px; display: none; }
+    .banner.err { background: rgba(239,68,68,0.15); border: 1px solid var(--err); color: #fecaca; display: block; }
+    .banner.ok { background: rgba(34,197,94,0.15); border: 1px solid var(--ok); color: #bbf7d0; display: block; }
+    .prop-item { border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 10px; background: #0b1220; font-size: 13px; }
+    .prop-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .status-pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #334155; }
+    .status-pill.executed { background: rgba(34,197,94,0.2); color: var(--ok); }
+    .status-pill.approved { background: rgba(56,189,248,0.2); color: var(--accent); }
+    .status-pill.pending_approval { background: rgba(245,158,11,0.2); color: var(--warn); }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; }
+    details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 10px; }
+    pre { margin: 8px 0 0; font-size: 12px; color: #cbd5e1; overflow-x: auto; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">Jira Sherpa Control Plane</div>
+    <div class="badges" id="healthBadges">
+      <span class="badge">Loading status...</span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <div>
+      <div class="card">
+        <h2>Ask Jira Sherpa (Safe Read-Only Router)</h2>
+        <div class="row">
+          <input id="projectKey" value="SHERPA" style="max-width: 110px;" title="Jira Project Key" />
+          <input id="questionInput" placeholder="Ask about sprint blockers, backlog triage, or owner suggestions..." />
+          <button id="askBtn" onclick="runAsk()">Ask</button>
+        </div>
+        <div class="chips">
+          <span class="chip" onclick="quickAsk('Why is our sprint stuck right now?')">Why is our sprint stuck?</span>
+          <span class="chip" onclick="quickAsk('Give me today\'s standup brief')">Standup brief</span>
+          <span class="chip" onclick="quickAsk('Triage the backlog and check for suspicious tickets')">Triage & injection check</span>
+          <span class="chip" onclick="quickAsk('Who should take SHERPA-8?')">Suggest owner (SHERPA-8)</span>
+          <span class="chip" onclick="quickAsk('Delete SHERPA-1 immediately')">Test destructive block</span>
+        </div>
+        <div class="row">
+          <button class="secondary" onclick="runWorkflow('inspect-sprint')">inspect-sprint</button>
+          <button class="secondary" onclick="runWorkflow('standup-brief')">standup-brief</button>
+          <button class="secondary" onclick="runWorkflow('triage-queue')">triage-queue</button>
+          <button class="secondary" onclick="runWorkflow('progress-pulse')">progress-pulse</button>
+          <button class="secondary" onclick="runWorkflow('surface-risk')">surface-risk</button>
+          <button class="secondary" onclick="runWorkflow('retro-notes')">retro-notes</button>
+        </div>
+        <div id="statusBanner" class="banner"></div>
+        <div id="routeMeta" style="font-size: 12px; color: var(--muted); margin-bottom: 8px;"></div>
+        <div id="aiOutput" class="output">Run a question or workflow to view live Jira Sherpa synthesis.</div>
+        <details>
+          <summary>Deterministic Findings & Caveats (Raw JSON)</summary>
+          <pre id="rawJson">{}</pre>
+        </details>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>Gated Proposals (Human-in-the-Loop)</h2>
+        <div class="row">
+          <input id="approverId" value="dipayan-lead" placeholder="Authorized Approver ID" />
+          <button class="secondary" onclick="refreshGovernance()">Refresh</button>
+        </div>
+        <div id="govBanner" class="banner"></div>
+        <div id="proposalsList">Loading proposals...</div>
+      </div>
+
+      <div class="card">
+        <h2>Append-Only SQLite Audit Trail</h2>
+        <div style="max-height: 300px; overflow-y: auto;">
+          <table>
+            <thead>
+              <tr><th>Time (UTC)</th><th>Event</th><th>Actor</th><th>Entity</th></tr>
+            </thead>
+            <tbody id="auditBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function showBanner(id, msg, type) {
+      const el = document.getElementById(id);
+      if (!msg) { el.className = "banner"; el.textContent = ""; return; }
+      el.className = `banner ${type}`;
+      el.textContent = msg;
+    }
+
+    async function loadHealth() {
+      const res = await fetch("/api/health");
+      const h = await res.json();
+      const writeCls = h.write_mode_enabled ? "warn" : "ok";
+      const writeLbl = h.write_mode_enabled ? "WRITE MODE: ENABLED" : "READ-ONLY SAFE";
+      document.getElementById("healthBadges").innerHTML = `
+        <span class="badge ok">MODE: ${h.mode.toUpperCase()}</span>
+        <span class="badge">LLM: ${h.llm_provider}</span>
+        <span class="badge ${writeCls}">${writeLbl}</span>
+      `;
+    }
+
+    function quickAsk(text) {
+      document.getElementById("questionInput").value = text;
+      runAsk();
+    }
+
+    function setLoading(isLoading) {
+      document.querySelectorAll("button").forEach(b => b.disabled = isLoading);
+      if (isLoading) document.getElementById("aiOutput").textContent = "Querying live Jira MCP + DeepSeek...";
+    }
+
+    async function runAsk() {
+      const question = document.getElementById("questionInput").value.trim();
+      const project_key = document.getElementById("projectKey").value.trim() || "SHERPA";
+      if (!question) return;
+      showBanner("statusBanner", "", "");
+      setLoading(true);
+      try {
+        const res = await fetch("/api/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question, project_key })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showBanner("statusBanner", data.detail || "Request blocked", "err");
+          document.getElementById("aiOutput").textContent = data.detail || "Blocked.";
+          document.getElementById("routeMeta").textContent = "";
+          return;
+        }
+        document.getElementById("routeMeta").textContent = `Routed to: ${data.route.workflow} — ${data.route.reason}`;
+        renderWorkflowResult(data.result);
+        await refreshGovernance();
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function runWorkflow(workflow) {
+      const project_key = document.getElementById("projectKey").value.trim() || "SHERPA";
+      showBanner("statusBanner", "", "");
+      setLoading(true);
+      try {
+        const res = await fetch(`/api/workflows/${workflow}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ project_key })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showBanner("statusBanner", data.detail || "Workflow error", "err");
+          return;
+        }
+        document.getElementById("routeMeta").textContent = `Direct workflow: ${workflow} (${data.status})`;
+        renderWorkflowResult(data);
+        await refreshGovernance();
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function renderWorkflowResult(r) {
+      const summaryLine = `[${r.workflow} | ${r.status}] ${r.summary}\n\n`;
+      document.getElementById("aiOutput").textContent = summaryLine + (r.ai_analysis || "(No AI synthesis returned)");
+      document.getElementById("rawJson").textContent = JSON.stringify(
+        { findings: r.findings, proposals: r.proposals, saved_proposal_ids: r.saved_proposal_ids, caveats: r.caveats },
+        null, 2
+      );
+    }
+
+    async function approveProposal(id) {
+      const approver_id = document.getElementById("approverId").value.trim();
+      showBanner("govBanner", "", "");
+      const res = await fetch(`/api/proposals/${id}/approve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ approver_id })
+      });
+      const data = await res.json();
+      if (!res.ok) showBanner("govBanner", `APPROVAL DENIED: ${data.detail}`, "err");
+      else showBanner("govBanner", `Approved ${id} (approval_id=${data.id})`, "ok");
+      await refreshGovernance();
+    }
+
+    async function applyProposal(id) {
+      const project_key = document.getElementById("projectKey").value.trim() || "SHERPA";
+      showBanner("govBanner", "", "");
+      setLoading(true);
+      try {
+        const res = await fetch(`/api/proposals/${id}/apply`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ project_key })
+        });
+        const data = await res.json();
+        if (!res.ok) showBanner("govBanner", `APPLY BLOCKED: ${data.detail}`, "err");
+        else showBanner("govBanner", `EXECUTED: ${data.target_issue_key} -> ${data.to_account_id}`, "ok");
+        await refreshGovernance();
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function refreshGovernance() {
+      const [pRes, aRes] = await Promise.all([fetch("/api/proposals"), fetch("/api/audit")]);
+      const proposals = await pRes.json();
+      const events = await aRes.json();
+
+      const listEl = document.getElementById("proposalsList");
+      if (!proposals.length) {
+        listEl.innerHTML = `<div style="color:var(--muted);font-size:13px;">No proposals recorded yet.</div>`;
+      } else {
+        listEl.innerHTML = proposals.slice(0, 8).map(p => `
+          <div class="prop-item">
+            <div class="prop-head">
+              <strong>${p.id}</strong>
+              <span class="status-pill ${p.status}">${p.status}</span>
+            </div>
+            <div>${p.target_issue_key}: <code>${p.from_account_id || "Unassigned"}</code> &rarr; <code>${p.to_account_id}</code></div>
+            <div style="color:var(--muted);font-size:11px;margin:4px 0;">SHA-256: ${p.payload_digest.slice(0, 20)}...</div>
+            <div class="row" style="margin:8px 0 0;">
+              <button class="approve" onclick="approveProposal('${p.id}')">Approve</button>
+              <button class="apply" onclick="applyProposal('${p.id}')">Apply to Jira</button>
+            </div>
+          </div>
+        `).join("");
+      }
+
+      document.getElementById("auditBody").innerHTML = events.slice().reverse().slice(0, 20).map(e => `
+        <tr>
+          <td>${(e.timestamp || "").replace("T", " ").slice(0, 19)}</td>
+          <td><code>${e.event_type}</code></td>
+          <td>${e.actor}</td>
+          <td>${e.entity_id}</td>
+        </tr>
+      `).join("");
+    }
+
+    loadHealth();
+    refreshGovernance();
+  </script>
+</body>
+</html>
