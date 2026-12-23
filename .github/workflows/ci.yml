@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Sync dependencies
+        run: uv sync --frozen --all-extras --dev
+
+      - name: Run test suite
+        run: uv run pytest -v
+
+      - name: Build package and verify static web UI bundle
+        run: |
+          uv build
+          uv run python -c "import glob, zipfile, sys; whl = sorted(glob.glob('dist/*.whl'))[-1]; names = zipfile.ZipFile(whl).namelist(); assert 'jira_sherpa/web/static/index.html' in names, f'Missing index.html in {whl}'; print('Verified static bundle in', whl)"

@@ -16,3 +16,17 @@ dist/
 build/
 *.egg-info/
 __pycache__/
+
+
+
+
+
+.env
+.venv/
+__pycache__/
+*.pyc
+data/*.db
+dist/
+build/
+*.egg-info/
+.pytest_cache/
