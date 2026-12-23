@@ -18,6 +18,11 @@ from jira_sherpa.integrations.jira.mock import MockJiraGateway
 from jira_sherpa.observability.logging import configure_logging
 from jira_sherpa.application.workflows.models import WorkflowRequest, WorkflowResult
 from jira_sherpa.application.workflows.runner import WorkflowRunner
+from jira_sherpa.governance.executor import MutationExecutor, StaleStateError
+from jira_sherpa.governance.service import GovernanceError, GovernanceService
+from jira_sherpa.persistence.sqlite_store import GovernanceStore
+
+
 
 
 def _run_workflow_cli(
@@ -55,6 +60,18 @@ def _run_workflow_cli(
 
 app = typer.Typer(name="jsherpa", help="Jira Sherpa — Controlled AI Agile Operations Co-Pilot")
 console = Console()
+
+
+proposals_app = typer.Typer(help="Inspect, approve, and apply gated action proposals.")
+app.add_typer(proposals_app, name="proposals")
+
+
+def _get_governance_stack(settings: AppSettings) -> tuple[GovernanceStore, GovernanceService]:
+    db_file = Path(settings.jsherpa_db_url.replace("sqlite:///", ""))
+    store = GovernanceStore(db_file)
+    secret = settings.approval_secret.get_secret_value() if settings.approval_secret else None
+    gov = GovernanceService(store=store, approval_secret=secret, authorized_approvers=settings.approver_allowlist())
+    return store, gov
 
 @app.callback()
 def main() -> None:
@@ -271,3 +288,67 @@ def retro_notes(
     mock: bool = typer.Option(False, "--mock"),
 ) -> None:
     _run_workflow_cli(WorkflowRequest(workflow="retro-notes", project_key=project, sprint_id=sprint), config, mock, output_format)
+
+
+@proposals_app.command("show")
+def proposals_show(proposal_id: str = typer.Argument(..., help="Proposal ID")) -> None:
+    """Display exact target, payload digest, expected pre-state, and status."""
+    settings = AppSettings()
+    store, _ = _get_governance_stack(settings)
+    prop = store.get_proposal(proposal_id)
+    if not prop:
+        console.print(f"[red]Proposal '{proposal_id}' not found.[/red]")
+        raise typer.Exit(code=1)
+    typer.echo(prop.model_dump_json(indent=2))
+
+
+@proposals_app.command("approve")
+def proposals_approve(
+    proposal_id: str = typer.Argument(..., help="Proposal ID"),
+    approver: str = typer.Option(..., "--approver", help="Authenticated approver ID"),
+) -> None:
+    """Cryptographically approve a pending proposal."""
+    settings = AppSettings()
+    _, gov = _get_governance_stack(settings)
+    try:
+        record = gov.approve_proposal(proposal_id, approver_id=approver, correlation_id=f"corr_{uuid.uuid4().hex[:8]}")
+    except GovernanceError as exc:
+        console.print(f"[red]APPROVAL DENIED:[/red] {exc}")
+        raise typer.Exit(code=4)
+    console.print(f"[green]Approved[/green] {proposal_id} (approval_id={record.id}, expires={record.expires_at.isoformat()})")
+
+
+@proposals_app.command("apply")
+def proposals_apply(
+    proposal_id: str = typer.Argument(..., help="Proposal ID"),
+    project: str = typer.Option("PROJ", "--project"),
+    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    mock: bool = typer.Option(False, "--mock"),
+) -> None:
+    """Verify approval, revalidate live Jira state, and execute the approved assignment."""
+    if not mock:
+        console.print("[red]ERROR:[/red] Live MCP mutation requires live tool binding. Pass --mock.")
+        raise typer.Exit(code=3)
+
+    settings = AppSettings()
+    store, gov = _get_governance_stack(settings)
+    policy, _ = TeamConfigRepository(config).get_policy(project)
+    executor = MutationExecutor(
+        gateway=MockJiraGateway(),
+        store=store,
+        governance=gov,
+        write_mode_enabled=settings.write_mode_enabled,
+    )
+    try:
+        outcome = executor.apply(proposal_id, policy=policy, correlation_id=f"corr_{uuid.uuid4().hex[:8]}")
+    except GovernanceError as exc:
+        console.print(f"[red]AUTHORIZATION / APPROVAL DENIED:[/red] {exc}")
+        raise typer.Exit(code=4)
+    except StaleStateError as exc:
+        console.print(f"[yellow]STALE STATE / POLICY BLOCKED:[/yellow] {exc}")
+        raise typer.Exit(code=5)
+
+    console.print(
+        f"[green]EXECUTED:[/green] {outcome.proposal.target_issue_key} -> "
+        f"{outcome.proposal.to_account_id} (status={outcome.proposal.status})"
+    )

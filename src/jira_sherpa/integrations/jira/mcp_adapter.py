@@ -53,3 +53,9 @@ class MCPJiraGateway(JiraGateway):
 
     def list_project_users(self, project_key: str) -> list[User]:
         raise NotImplementedError("Bind to discovered user listing tool schema after live MCP probe.")
+
+    def get_issue(self, issue_key: str) -> Issue | None:
+        raise NotImplementedError("Bind to discovered get_issue tool schema after live MCP probe.")
+
+    def assign_issue(self, issue_key: str, account_id: str) -> Issue:
+        raise NotImplementedError("Bind to discovered assign_issue tool schema after live MCP probe.")
