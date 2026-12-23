@@ -4,9 +4,11 @@ import json
 import os
 import secrets
 import stat
+import shutil  # add at top of user_config.py
 from pathlib import Path
 
 from pydantic import BaseModel
+from typing import Any
 
 SERVICE_NAME = "jira-sherpa"
 SECRET_NAMES = ("jira_api_token", "llm_api_key", "approval_secret")
@@ -17,6 +19,7 @@ class UserConfig(BaseModel):
     jira_username: str | None = None
     mcp_server_command: str | None = None
     default_project: str | None = None
+    known_projects: list[str] = []
     llm_provider: str = "mock"
     llm_model: str | None = None
     llm_base_url: str | None = None
@@ -164,3 +167,42 @@ class UserConfigStore:
             and cfg.default_project
             and self.get_secret("jira_api_token")
         )
+
+    def list_saved_projects(self) -> list[str]:
+        projects: set[str] = set()
+        if self.exists():
+            cfg = self.load()
+            if cfg.default_project:
+                projects.add(cfg.default_project.upper())
+            for key in cfg.known_projects:
+                if key.strip():
+                    projects.add(key.strip().upper())
+        if self.teams_dir.exists():
+            for yaml_file in self.teams_dir.glob("*.yaml"):
+                projects.add(yaml_file.stem.upper())
+        return sorted(projects)
+
+    def reset(self, include_db: bool = False) -> dict[str, Any]:
+        """Wipe saved config, team policies, and OS keychain secrets."""
+        removed: list[str] = []
+        for secret_name in SECRET_NAMES:
+            self.delete_secret(secret_name)
+            removed.append(f"secret:{secret_name}")
+
+        if self.config_path.exists():
+            self.config_path.unlink()
+            removed.append(str(self.config_path))
+
+        if self._fallback_secrets_path.exists():
+            self._fallback_secrets_path.unlink()
+            removed.append(str(self._fallback_secrets_path))
+
+        if self.teams_dir.exists():
+            shutil.rmtree(self.teams_dir)
+            removed.append(str(self.teams_dir))
+
+        if include_db and self.db_path.exists():
+            self.db_path.unlink()
+            removed.append(str(self.db_path))
+
+        return {"removed": removed, "db_deleted": include_db}

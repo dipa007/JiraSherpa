@@ -47,3 +47,6 @@ class JiraGateway(ABC):
     @abstractmethod
     def get_issue_changelogs(self, issue_keys: list[str]) -> dict[str, list[dict[str, Any]]]:
         raise NotImplementedError
+
+    def list_projects(self) -> list[Project]:
+        return []

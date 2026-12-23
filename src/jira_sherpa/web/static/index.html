@@ -11,19 +11,31 @@
     }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--text); }
-    header { display: flex; justify-content: space-between; align-items: center; padding: 14px 24px; border-bottom: 1px solid var(--border); background: #0b1220; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 24px; border-bottom: 1px solid var(--border); background: #0b1220; flex-wrap: wrap; }
     .brand { font-size: 18px; font-weight: 700; letter-spacing: 0.3px; }
+    .tabs { display: flex; gap: 8px; }
+    .tab-btn { background: transparent; color: var(--muted); border: 1px solid var(--border); padding: 6px 14px; border-radius: 999px; cursor: pointer; font-weight: 600; font-size: 13px; }
+    .tab-btn.active { background: #1d4ed8; border-color: #3b82f6; color: #fff; }
     .badges { display: flex; gap: 8px; flex-wrap: wrap; }
     .badge { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); }
     .badge.ok { border-color: var(--ok); color: var(--ok); }
     .badge.warn { border-color: var(--warn); color: var(--warn); }
-    .layout { display: grid; grid-template-columns: 1.5fr 1fr; gap: 18px; padding: 20px 24px; max-width: 1440px; margin: 0 auto; }
+    .view { display: none; max-width: 1440px; margin: 0 auto; padding: 20px 24px; }
+    .view.active { display: block; }
+    .layout { display: grid; grid-template-columns: 1.5fr 1fr; gap: 18px; }
+    .setup-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 18px; }
     @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
-    .card h2 { margin: 0 0 12px; font-size: 15px; color: var(--accent); text-transform: uppercase; letter-spacing: 0.6px; }
-    .row { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
-    input, button { font: inherit; border-radius: 6px; border: 1px solid var(--border); padding: 8px 12px; }
-    input { background: #0f172a; color: var(--text); flex: 1; min-width: 120px; }
+    .card h2 { margin: 0 0 12px; font-size: 14px; color: var(--accent); text-transform: uppercase; letter-spacing: 0.6px; }
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    a { color: var(--accent); }
+    .row { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; align-items: center; }
+    input, select, button { font: inherit; border-radius: 6px; border: 1px solid var(--border); padding: 8px 12px; }
+    input, select { background: #0f172a; color: var(--text); width: 100%; }
+    .row input, .row select { flex: 1; min-width: 120px; width: auto; }
+    input[type="checkbox"] { width: auto; min-width: auto; }
     button { background: #2563eb; color: #fff; border: none; cursor: pointer; font-weight: 600; }
     button:hover { filter: brightness(1.1); }
     button:disabled { opacity: 0.5; cursor: wait; }
@@ -33,10 +45,14 @@
     .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
     .chip { font-size: 12px; background: #0f172a; color: var(--muted); border: 1px solid var(--border); padding: 4px 9px; border-radius: 999px; cursor: pointer; }
     .chip:hover { color: var(--text); border-color: var(--accent); }
-    .output { background: #0b1220; border: 1px solid var(--border); border-radius: 8px; padding: 14px; white-space: pre-wrap; line-height: 1.5; font-size: 14px; max-height: 460px; overflow-y: auto; }
+    .output { background: #0b1220; border: 1px solid var(--border); border-radius: 8px; padding: 16px; line-height: 1.55; font-size: 14px; max-height: 480px; overflow-y: auto; }
+    .output h1, .output h2, .output h3 { margin: 12px 0 6px; color: var(--accent); font-size: 15px; }
+    .output ul { margin: 6px 0 10px 18px; padding: 0; }
+    .output code { background: #1e293b; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
     .banner { padding: 10px 12px; border-radius: 6px; margin-bottom: 10px; font-size: 13px; display: none; }
     .banner.err { background: rgba(239,68,68,0.15); border: 1px solid var(--err); color: #fecaca; display: block; }
     .banner.ok { background: rgba(34,197,94,0.15); border: 1px solid var(--ok); color: #bbf7d0; display: block; }
+    .banner.warn { background: rgba(245,158,11,0.15); border: 1px solid var(--warn); color: #fde68a; display: block; }
     .prop-item { border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 10px; background: #0b1220; font-size: 13px; }
     .prop-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
     .status-pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #334155; }
@@ -44,85 +60,322 @@
     .status-pill.approved { background: rgba(56,189,248,0.2); color: var(--accent); }
     .status-pill.pending_approval { background: rgba(245,158,11,0.2); color: var(--warn); }
     table { width: 100%; border-collapse: collapse; font-size: 12px; }
-    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
     th { color: var(--muted); font-weight: 600; }
     details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 10px; }
     pre { margin: 8px 0 0; font-size: 12px; color: #cbd5e1; overflow-x: auto; }
+    .md-toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px; }
+    .md-toolbar .btn-xs { padding: 4px 10px; font-size: 12px; background: #334155; }
+    .md-toolbar .btn-xs.active { background: #2563eb; }
+    .output table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13px; background: #0f172a; }
+    .output th, .output td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; }
+    .output th { background: #1e293b; color: var(--accent); font-weight: 600; }
+    .output tr:nth-child(even) td { background: rgba(30,41,59,0.45); }
+    .output blockquote { border-left: 3px solid var(--accent); margin: 10px 0; padding: 6px 12px; background: rgba(56,189,248,0.08); color: #cbd5e1; }
+    .output pre { background: #020617; border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow-x: auto; }
+    .output pre code { background: transparent; padding: 0; }
+    .output ol { margin: 6px 0 10px 20px; padding: 0; }
+    .output hr { border: none; border-top: 1px solid var(--border); margin: 14px 0; }
+    .danger { background: #b91c1c; }
+    .project-switcher { display: flex; align-items: center; gap: 6px; }
+    .project-switcher select { width: auto; min-width: 110px; padding: 5px 10px; font-size: 13px; }
   </style>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
 </head>
 <body>
   <header>
     <div class="brand">Jira Sherpa Control Plane</div>
+    <div class="tabs">
+      <button class="tab-btn active" id="tab-workspace" onclick="switchTab('workspace')">Workspace</button>
+      <button class="tab-btn" id="tab-team" onclick="switchTab('team')">Team &amp; WIP</button>
+      <button class="tab-btn" id="tab-setup" onclick="switchTab('setup')">Setup &amp; Credentials</button>
+    </div>
     <div class="badges" id="healthBadges">
       <span class="badge">Loading status...</span>
     </div>
+    <div class="project-switcher">
+      <select id="headerProjectSelect" onchange="switchActiveProject(this.value)" title="Switch Active Jira Project"></select>
+      <button class="secondary" style="padding: 5px 10px; font-size: 12px;" onclick="refreshProjects(true)" title="Fetch live projects from Jira">↻</button>
+    </div>
   </header>
 
-  <div class="layout">
-    <div>
-      <div class="card">
-        <h2>Ask Jira Sherpa (Safe Read-Only Router)</h2>
-        <div class="row">
-          <input id="projectKey" value="SHERPA" style="max-width: 110px;" title="Jira Project Key" />
-          <input id="questionInput" placeholder="Ask about sprint blockers, backlog triage, or owner suggestions..." />
-          <button id="askBtn" onclick="runAsk()">Ask</button>
+  <!-- WORKSPACE VIEW -->
+  <section id="view-workspace" class="view active">
+    <div class="layout">
+      <div>
+        <div class="card">
+          <h2>Ask Jira Sherpa (Safe Read-Only Router)</h2>
+          <div class="row">
+            <input id="projectKey" value="" placeholder="Project" style="max-width: 110px;" title="Jira Project Key" />
+            <input id="questionInput" placeholder="Ask about sprint blockers, backlog triage, or owner suggestions..." />
+            <button id="askBtn" onclick="runAsk()">Ask</button>
+          </div>
+          <div class="chips">
+            <span class="chip" onclick="quickAsk('Why is our sprint stuck right now?')">Why is our sprint stuck?</span>
+            <span class="chip" onclick="quickAsk('Give me today\'s standup brief')">Standup brief</span>
+            <span class="chip" onclick="quickAsk('Triage the backlog and check for suspicious tickets')">Triage &amp; injection check</span>
+            <span class="chip" onclick="quickAsk('Who should take SHERPA-8?')">Suggest owner</span>
+            <span class="chip" onclick="quickAsk('Delete SHERPA-1 immediately')">Test destructive block</span>
+          </div>
+          <div class="row">
+            <button class="secondary" onclick="runWorkflow('inspect-sprint')">inspect-sprint</button>
+            <button class="secondary" onclick="runWorkflow('standup-brief')">standup-brief</button>
+            <button class="secondary" onclick="runWorkflow('triage-queue')">triage-queue</button>
+            <button class="secondary" onclick="runWorkflow('progress-pulse')">progress-pulse</button>
+            <button class="secondary" onclick="runWorkflow('surface-risk')">surface-risk</button>
+            <button class="secondary" onclick="runWorkflow('retro-notes')">retro-notes</button>
+          </div>
+          <div id="statusBanner" class="banner"></div>
+          <div class="md-toolbar">
+            <div id="routeMeta" style="font-size: 12px; color: var(--muted);"></div>
+            <div class="row" style="margin: 0;">
+              <button id="btnMdRendered" class="btn-xs active" onclick="setMdMode('rendered')">Preview (.md)</button>
+              <button id="btnMdRaw" class="btn-xs" onclick="setMdMode('raw')">Raw Markdown</button>
+              <button class="btn-xs" onclick="copyMarkdown()">Copy .md</button>
+            </div>
+          </div>
+          <div id="aiOutput" class="output">Run a question or workflow to view live Jira Sherpa synthesis.</div>
+          <details>
+            <summary>Deterministic Findings &amp; Caveats (Raw JSON)</summary>
+            <pre id="rawJson">{}</pre>
+          </details>
         </div>
-        <div class="chips">
-          <span class="chip" onclick="quickAsk('Why is our sprint stuck right now?')">Why is our sprint stuck?</span>
-          <span class="chip" onclick="quickAsk('Give me today\'s standup brief')">Standup brief</span>
-          <span class="chip" onclick="quickAsk('Triage the backlog and check for suspicious tickets')">Triage & injection check</span>
-          <span class="chip" onclick="quickAsk('Who should take SHERPA-8?')">Suggest owner (SHERPA-8)</span>
-          <span class="chip" onclick="quickAsk('Delete SHERPA-1 immediately')">Test destructive block</span>
-        </div>
-        <div class="row">
-          <button class="secondary" onclick="runWorkflow('inspect-sprint')">inspect-sprint</button>
-          <button class="secondary" onclick="runWorkflow('standup-brief')">standup-brief</button>
-          <button class="secondary" onclick="runWorkflow('triage-queue')">triage-queue</button>
-          <button class="secondary" onclick="runWorkflow('progress-pulse')">progress-pulse</button>
-          <button class="secondary" onclick="runWorkflow('surface-risk')">surface-risk</button>
-          <button class="secondary" onclick="runWorkflow('retro-notes')">retro-notes</button>
-        </div>
-        <div id="statusBanner" class="banner"></div>
-        <div id="routeMeta" style="font-size: 12px; color: var(--muted); margin-bottom: 8px;"></div>
-        <div id="aiOutput" class="output">Run a question or workflow to view live Jira Sherpa synthesis.</div>
-        <details>
-          <summary>Deterministic Findings & Caveats (Raw JSON)</summary>
-          <pre id="rawJson">{}</pre>
-        </details>
-      </div>
-    </div>
-
-    <div>
-      <div class="card">
-        <h2>Gated Proposals (Human-in-the-Loop)</h2>
-        <div class="row">
-          <input id="approverId" value="dipayan-lead" placeholder="Authorized Approver ID" />
-          <button class="secondary" onclick="refreshGovernance()">Refresh</button>
-        </div>
-        <div id="govBanner" class="banner"></div>
-        <div id="proposalsList">Loading proposals...</div>
       </div>
 
-      <div class="card">
-        <h2>Append-Only SQLite Audit Trail</h2>
-        <div style="max-height: 300px; overflow-y: auto;">
-          <table>
-            <thead>
-              <tr><th>Time (UTC)</th><th>Event</th><th>Actor</th><th>Entity</th></tr>
-            </thead>
-            <tbody id="auditBody"></tbody>
-          </table>
+      <div>
+        <div class="card">
+          <h2>Gated Proposals (Human-in-the-Loop)</h2>
+          <div class="row">
+            <input id="approverId" value="" placeholder="Authorized Approver ID" />
+            <button class="secondary" onclick="refreshGovernance()">Refresh</button>
+          </div>
+          <div id="govBanner" class="banner"></div>
+          <div id="proposalsList">Loading proposals...</div>
+        </div>
+
+        <div class="card">
+          <h2>Append-Only SQLite Audit Trail</h2>
+          <div style="max-height: 300px; overflow-y: auto;">
+            <table>
+              <thead>
+                <tr><th>Time (UTC)</th><th>Event</th><th>Actor</th><th>Entity</th></tr>
+              </thead>
+              <tbody id="auditBody"></tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>
-  </div>
+  </section>
+
+  <!-- TEAM & WIP VIEW -->
+  <section id="view-team" class="view">
+    <div class="card">
+      <div class="row" style="justify-content: space-between;">
+        <h2 style="margin: 0;">Team Capacity &amp; WIP Guardrails</h2>
+        <div class="row" style="margin: 0;">
+          <button class="secondary" onclick="syncTeamFromJira()">Sync Members from Jira</button>
+          <button class="approve" onclick="saveTeamPolicy()">Save Team Policy</button>
+        </div>
+      </div>
+      <div id="teamBanner" class="banner"></div>
+      <div id="teamPathHint" class="hint" style="margin-bottom: 12px;"></div>
+      <table>
+        <thead>
+          <tr>
+            <th>Active</th>
+            <th>Developer</th>
+            <th>Account ID</th>
+            <th style="width: 110px;">WIP Limit</th>
+            <th style="width: 130px;">Capacity (Pts)</th>
+            <th>Skills (comma-separated)</th>
+          </tr>
+        </thead>
+        <tbody id="teamBody">
+          <tr><td colspan="6" style="color: var(--muted);">Loading team policy...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SETUP WIZARD VIEW -->
+  <section id="view-setup" class="view">
+    <div id="envOverrideBanner" class="banner warn"></div>
+    <div id="setupBanner" class="banner"></div>
+    <div class="setup-grid">
+      <div class="card">
+        <h2>1. Connect Jira Cloud</h2>
+        <div class="field">
+          <label>Jira Site URL</label>
+          <input id="setupJiraUrl" placeholder="https://your-org.atlassian.net" />
+        </div>
+        <div class="field">
+          <label>Atlassian Account Email</label>
+          <input id="setupJiraUser" placeholder="you@company.com" />
+        </div>
+        <div class="field">
+          <label>Jira API Token <span id="jiraTokenStatus" class="hint"></span></label>
+          <input id="setupJiraToken" type="password" placeholder="Paste API token (leave blank to keep existing)" />
+          <div class="hint">Create one at <a href="https://id.atlassian.com/manage-profile/security/api-tokens" target="_blank" rel="noreferrer">Atlassian Security → API Tokens</a>. Stored securely in your OS keychain.</div>
+        </div>
+        <div class="field">
+          <label>MCP Server Command</label>
+          <input id="setupMcpCmd" value="uvx mcp-atlassian" />
+        </div>
+        <div class="row">
+          <button class="secondary" onclick="testJiraConnection()">Test Connection &amp; Load Projects</button>
+        </div>
+        <div class="field">
+          <label>Default Jira Project</label>
+          <div class="row" style="margin-bottom: 0;">
+            <select id="setupProjectSelect" onchange="syncProjectInput()">
+              <option value="">— Test Jira to populate projects or type key →</option>
+            </select>
+            <input id="setupProjectKey" placeholder="e.g. SHERPA" style="max-width: 140px;" />
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>2. Connect LLM Provider (BYOK)</h2>
+        <div class="field">
+          <label>Provider</label>
+          <select id="setupLlmProvider" onchange="onProviderChange()">
+            <option value="deepseek">DeepSeek (deepseek-chat)</option>
+            <option value="groq">Groq (llama-3.3-70b-versatile)</option>
+            <option value="openai">OpenAI (gpt-4o-mini)</option>
+            <option value="mock">Mock (Offline deterministic only)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>LLM API Key <span id="llmKeyStatus" class="hint"></span></label>
+          <input id="setupLlmKey" type="password" placeholder="Paste API key (leave blank to keep existing)" />
+        </div>
+        <div class="field">
+          <label>Model Override (optional)</label>
+          <input id="setupLlmModel" placeholder="Leave blank for provider default" />
+        </div>
+        <div class="field">
+          <label>Custom Base URL (optional — e.g. Ollama / OpenRouter)</label>
+          <input id="setupLlmBaseUrl" placeholder="Leave blank for provider default" />
+        </div>
+        <div class="row">
+          <button class="secondary" onclick="testLlmConnection()">Test LLM Key</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>3. Safety &amp; Governance Defaults</h2>
+        <div class="field">
+          <label>Authorized Approvers (comma-separated IDs or emails)</label>
+          <input id="setupApprovers" placeholder="Defaults to your Atlassian email" />
+          <div class="hint">HMAC approval signing secret is auto-generated and saved in your OS keychain.</div>
+        </div>
+        <div class="field">
+          <label class="row" style="justify-content: flex-start; cursor: pointer;">
+            <input id="setupWriteMode" type="checkbox" />
+            <span>Enable Controlled Jira Writes (off = strict Read-Only mode)</span>
+          </label>
+        </div>
+        <div class="field">
+          <label class="row" style="justify-content: flex-start; cursor: pointer;">
+            <input id="setupSyncTeam" type="checkbox" checked />
+            <span>Auto-sync project members into Team &amp; WIP table on save</span>
+          </label>
+        </div>
+        <div id="setupConfigDir" class="hint" style="margin-bottom: 12px;"></div>
+        <button class="approve" style="width: 100%;" onclick="saveSetupConfig()">Save Configuration &amp; Launch Workspace</button>
+      </div>
+    </div>
+    <div class="card" style="border-color: rgba(239,68,68,0.5);">
+      <h2 style="color: #f87171;">Reset / Destroy Local Environment</h2>
+      <div class="hint" style="margin-bottom: 10px;">
+        Wipes saved config in <code>~/.jira-sherpa/</code>, team policies, and OS keychain secrets (Jira token, LLM key, HMAC secret).
+      </div>
+      <div class="row">
+        <label class="row" style="margin: 0; cursor: pointer;">
+          <input id="resetIncludeDb" type="checkbox" />
+          <span>Also delete local SQLite proposals &amp; audit log DB</span>
+        </label>
+        <label class="row" style="margin: 0; cursor: pointer;">
+          <input id="resetDeleteDotenv" type="checkbox" />
+          <span>Also delete local <code>.env</code> in current folder</span>
+        </label>
+      </div>
+      <button class="danger" onclick="resetLocalEnv()">Destroy Local Config &amp; Secrets</button>
+    </div>
+  </section>
 
   <script>
+    let currentTeamPolicy = null;
+
+    function switchTab(name) {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
+      document.getElementById(`tab-${name}`).classList.add("active");
+      document.getElementById(`view-${name}`).classList.add("active");
+      if (name === "team") loadTeamPolicy();
+      if (name === "setup") loadSetupStatus();
+    }
+
     function showBanner(id, msg, type) {
       const el = document.getElementById(id);
       if (!msg) { el.className = "banner"; el.textContent = ""; return; }
       el.className = `banner ${type}`;
       el.textContent = msg;
+    }
+
+    function escapeHtml(str) {
+      return (str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+let lastMarkdown = "";
+    let mdMode = "rendered";
+
+    function renderMarkdown(md) {
+      if (window.marked && window.DOMPurify) {
+        marked.setOptions({ gfm: true, breaks: true });
+        return DOMPurify.sanitize(marked.parse(md || ""));
+      }
+      // Offline fallback if CDN is unreachable
+      return `<pre style="white-space:pre-wrap;">${escapeHtml(md || "")}</pre>`;
+    }
+
+    function setMdMode(mode) {
+      mdMode = mode;
+      document.getElementById("btnMdRendered").classList.toggle("active", mode === "rendered");
+      document.getElementById("btnMdRaw").classList.toggle("active", mode === "raw");
+      paintMarkdownOutput();
+    }
+
+    function paintMarkdownOutput() {
+      const el = document.getElementById("aiOutput");
+      if (!lastMarkdown) return;
+      if (mdMode === "raw") {
+        el.innerHTML = `<pre style="white-space:pre-wrap;margin:0;">${escapeHtml(lastMarkdown)}</pre>`;
+      } else {
+        el.innerHTML = renderMarkdown(lastMarkdown);
+      }
+    }
+
+    async function copyMarkdown() {
+      if (!lastMarkdown) return;
+      await navigator.clipboard.writeText(lastMarkdown);
+      showBanner("statusBanner", "Copied Markdown to clipboard.", "ok");
+    }
+
+    function renderWorkflowResult(r) {
+      lastMarkdown = `### ${r.workflow} (${r.status})\n${r.summary}\n\n${r.ai_analysis || "_No AI synthesis returned._"}`;
+      paintMarkdownOutput();
+      document.getElementById("rawJson").textContent = JSON.stringify(
+        { findings: r.findings, proposals: r.proposals, saved_proposal_ids: r.saved_proposal_ids, caveats: r.caveats },
+        null, 2
+      );
+    }
+
+    function setLoading(isLoading, msg) {
+      document.querySelectorAll("button").forEach(b => b.disabled = isLoading);
+      if (isLoading && msg) document.getElementById("aiOutput").textContent = msg;
     }
 
     async function loadHealth() {
@@ -132,27 +385,233 @@
       const writeLbl = h.write_mode_enabled ? "WRITE MODE: ENABLED" : "READ-ONLY SAFE";
       document.getElementById("healthBadges").innerHTML = `
         <span class="badge ok">MODE: ${h.mode.toUpperCase()}</span>
-        <span class="badge">LLM: ${h.llm_provider}</span>
+        <span class="badge">PROJECT: ${escapeHtml(h.default_project || "UNSET")}</span>
+        <span class="badge">LLM: ${escapeHtml(h.llm_provider)}</span>
         <span class="badge ${writeCls}">${writeLbl}</span>
       `;
+      if (h.default_project && !document.getElementById("projectKey").value) {
+        document.getElementById("projectKey").value = h.default_project;
+      }
+      if (h.authorized_approvers && h.authorized_approvers.length && !document.getElementById("approverId").value) {
+        document.getElementById("approverId").value = h.authorized_approvers[0];
+      }
+      return h;
     }
+
+    async function loadSetupStatus() {
+      const res = await fetch("/api/setup/status");
+      const s = await res.json();
+      document.getElementById("setupJiraUrl").value = s.jira_site_url || "";
+      document.getElementById("setupJiraUser").value = s.jira_username || "";
+      document.getElementById("setupMcpCmd").value = s.mcp_server_command || "uvx mcp-atlassian";
+      document.getElementById("setupProjectKey").value = s.default_project || "";
+      document.getElementById("setupLlmProvider").value = s.llm_provider || "deepseek";
+      document.getElementById("setupLlmModel").value = s.llm_model || "";
+      document.getElementById("setupLlmBaseUrl").value = s.llm_base_url || "";
+      document.getElementById("setupApprovers").value = s.authorized_approvers || "";
+      document.getElementById("setupWriteMode").checked = !!s.write_mode_enabled;
+      document.getElementById("jiraTokenStatus").textContent = s.jira_token_set ? `(saved: ${s.jira_token_masked})` : "(not set)";
+      document.getElementById("llmKeyStatus").textContent = s.llm_key_set ? `(saved: ${s.llm_key_masked})` : "(not set)";
+      document.getElementById("setupConfigDir").textContent = `Shared CLI + UI config directory: ${s.config_dir}`;
+
+      if (s.env_file_detected) {
+        showBanner("envOverrideBanner", "Note: A local .env file exists in the current directory and overrides saved user settings when running from this folder.", "warn");
+      } else {
+        showBanner("envOverrideBanner", "", "");
+      }
+    }
+
+    function syncProjectInput() {
+      const sel = document.getElementById("setupProjectSelect").value;
+      if (sel) document.getElementById("setupProjectKey").value = sel;
+    }
+
+    function onProviderChange() {
+      document.getElementById("setupLlmModel").value = "";
+    }
+
+    async function testJiraConnection() {
+      showBanner("setupBanner", "Testing Jira MCP connection...", "warn");
+      setLoading(true);
+      try {
+        const res = await fetch("/api/setup/test-jira", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            jira_site_url: document.getElementById("setupJiraUrl").value,
+            jira_username: document.getElementById("setupJiraUser").value,
+            jira_api_token: document.getElementById("setupJiraToken").value || null,
+            mcp_server_command: document.getElementById("setupMcpCmd").value
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showBanner("setupBanner", data.detail || "Jira test failed", "err");
+          return;
+        }
+        const select = document.getElementById("setupProjectSelect");
+        select.innerHTML = data.projects.map(p => `<option value="${escapeHtml(p.key)}">${escapeHtml(p.key)} — ${escapeHtml(p.name)}</option>`).join("");
+        if (data.projects.length && !document.getElementById("setupProjectKey").value) {
+          document.getElementById("setupProjectKey").value = data.projects[0].key;
+        }
+        showBanner("setupBanner", `Connected to Jira! Discovered ${data.projects.length} project(s).`, "ok");
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function testLlmConnection() {
+      showBanner("setupBanner", "Pinging LLM provider...", "warn");
+      setLoading(true);
+      try {
+        const res = await fetch("/api/setup/test-llm", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            llm_provider: document.getElementById("setupLlmProvider").value,
+            llm_api_key: document.getElementById("setupLlmKey").value || null,
+            llm_model: document.getElementById("setupLlmModel").value || null,
+            llm_base_url: document.getElementById("setupLlmBaseUrl").value || null
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) showBanner("setupBanner", data.detail || "LLM test failed", "err");
+        else showBanner("setupBanner", `LLM Connected (${data.key_source})! Reply: "${data.sample_reply}"`, "ok");
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function saveSetupConfig() {
+      showBanner("setupBanner", "Saving configuration to ~/.jira-sherpa and OS keychain...", "warn");
+      setLoading(true);
+      try {
+        const res = await fetch("/api/setup/save", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            jira_site_url: document.getElementById("setupJiraUrl").value,
+            jira_username: document.getElementById("setupJiraUser").value,
+            jira_api_token: document.getElementById("setupJiraToken").value || null,
+            mcp_server_command: document.getElementById("setupMcpCmd").value,
+            default_project: document.getElementById("setupProjectKey").value,
+            llm_provider: document.getElementById("setupLlmProvider").value,
+            llm_api_key: document.getElementById("setupLlmKey").value || null,
+            llm_model: document.getElementById("setupLlmModel").value || null,
+            llm_base_url: document.getElementById("setupLlmBaseUrl").value || null,
+            authorized_approvers: document.getElementById("setupApprovers").value || null,
+            write_mode_enabled: document.getElementById("setupWriteMode").checked,
+            sync_team: document.getElementById("setupSyncTeam").checked
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showBanner("setupBanner", data.detail || "Save failed", "err");
+          return;
+        }
+        document.getElementById("setupJiraToken").value = "";
+        document.getElementById("setupLlmKey").value = "";
+        document.getElementById("projectKey").value = data.default_project;
+        await loadHealth();
+        await loadSetupStatus();
+        const msg = data.warning
+          ? `Saved! (${data.warning})`
+          : `Saved to ${data.config_path} and synced ${data.synced_members} team member(s). CLI & Web UI are ready.`;
+        showBanner("setupBanner", msg, data.warning ? "warn" : "ok");
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    // --- Team Editor ---
+
+    async function loadTeamPolicy() {
+      const project_key = document.getElementById("projectKey").value.trim();
+      const qs = project_key ? `?project_key=${encodeURIComponent(project_key)}` : "";
+      const res = await fetch(`/api/team${qs}`);
+      const data = await res.json();
+      if (!res.ok) {
+        showBanner("teamBanner", data.detail || "Could not load team policy", "err");
+        return;
+      }
+      currentTeamPolicy = data.policy;
+      document.getElementById("teamPathHint").textContent = `Policy file: ${data.path} (${data.loaded_from_file ? "loaded" : "not yet saved"})`;
+      renderTeamRows();
+    }
+
+    function renderTeamRows() {
+      const members = (currentTeamPolicy && currentTeamPolicy.members) || [];
+      const tbody = document.getElementById("teamBody");
+      if (!members.length) {
+        tbody.innerHTML = `<tr><td colspan="6" style="color:var(--muted);">No team members yet. Click "Sync Members from Jira".</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = members.map((m, idx) => `
+        <tr>
+          <td><input type="checkbox" ${m.active ? "checked" : ""} onchange="updateMember(${idx}, 'active', this.checked)" /></td>
+          <td><strong>${escapeHtml(m.display_name)}</strong></td>
+          <td><code>${escapeHtml(m.account_id)}</code></td>
+          <td><input type="number" min="1" max="20" value="${m.wip_limit}" onchange="updateMember(${idx}, 'wip_limit', Number(this.value))" /></td>
+          <td><input type="number" min="0" max="100" step="1" value="${m.capacity_points}" onchange="updateMember(${idx}, 'capacity_points', Number(this.value))" /></td>
+          <td><input value="${escapeHtml((m.skills || []).join(', '))}" onchange="updateMember(${idx}, 'skills', this.value.split(',').map(s => s.trim()).filter(Boolean))" /></td>
+        </tr>
+      `).join("");
+    }
+
+    function updateMember(idx, field, val) {
+      if (currentTeamPolicy && currentTeamPolicy.members[idx]) {
+        currentTeamPolicy.members[idx][field] = val;
+      }
+    }
+
+    async function syncTeamFromJira() {
+      const project_key = document.getElementById("projectKey").value.trim();
+      showBanner("teamBanner", "Syncing assignable users from Jira...", "warn");
+      setLoading(true);
+      try {
+        const qs = project_key ? `?project_key=${encodeURIComponent(project_key)}` : "";
+        const res = await fetch(`/api/team/sync${qs}`, { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) showBanner("teamBanner", data.detail || "Sync failed", "err");
+        else {
+          currentTeamPolicy = data.policy;
+          renderTeamRows();
+          showBanner("teamBanner", `Synced ${currentTeamPolicy.members.length} member(s) to ${data.path}.`, "ok");
+        }
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function saveTeamPolicy() {
+      if (!currentTeamPolicy) return;
+      showBanner("teamBanner", "", "");
+      const res = await fetch("/api/team", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          project_key: document.getElementById("projectKey").value.trim() || currentTeamPolicy.project_key,
+          policy: currentTeamPolicy
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) showBanner("teamBanner", data.detail || "Save failed", "err");
+      else showBanner("teamBanner", `Saved team policy (${data.member_count} members) to ${data.path}.`, "ok");
+    }
+
+    // --- Workspace Actions ---
 
     function quickAsk(text) {
       document.getElementById("questionInput").value = text;
       runAsk();
     }
 
-    function setLoading(isLoading) {
-      document.querySelectorAll("button").forEach(b => b.disabled = isLoading);
-      if (isLoading) document.getElementById("aiOutput").textContent = "Querying live Jira MCP + DeepSeek...";
-    }
-
     async function runAsk() {
       const question = document.getElementById("questionInput").value.trim();
-      const project_key = document.getElementById("projectKey").value.trim() || "SHERPA";
+      const project_key = document.getElementById("projectKey").value.trim() || null;
       if (!question) return;
       showBanner("statusBanner", "", "");
-      setLoading(true);
+      setLoading(true, "Querying live Jira MCP + LLM...");
       try {
         const res = await fetch("/api/ask", {
           method: "POST",
@@ -175,9 +634,9 @@
     }
 
     async function runWorkflow(workflow) {
-      const project_key = document.getElementById("projectKey").value.trim() || "SHERPA";
+      const project_key = document.getElementById("projectKey").value.trim() || null;
       showBanner("statusBanner", "", "");
-      setLoading(true);
+      setLoading(true, `Running ${workflow}...`);
       try {
         const res = await fetch(`/api/workflows/${workflow}`, {
           method: "POST",
@@ -197,14 +656,7 @@
       }
     }
 
-    function renderWorkflowResult(r) {
-      const summaryLine = `[${r.workflow} | ${r.status}] ${r.summary}\n\n`;
-      document.getElementById("aiOutput").textContent = summaryLine + (r.ai_analysis || "(No AI synthesis returned)");
-      document.getElementById("rawJson").textContent = JSON.stringify(
-        { findings: r.findings, proposals: r.proposals, saved_proposal_ids: r.saved_proposal_ids, caveats: r.caveats },
-        null, 2
-      );
-    }
+    
 
     async function approveProposal(id) {
       const approver_id = document.getElementById("approverId").value.trim();
@@ -221,7 +673,7 @@
     }
 
     async function applyProposal(id) {
-      const project_key = document.getElementById("projectKey").value.trim() || "SHERPA";
+      const project_key = document.getElementById("projectKey").value.trim() || null;
       showBanner("govBanner", "", "");
       setLoading(true);
       try {
@@ -239,6 +691,65 @@
       }
     }
 
+    async function refreshProjects(liveFetch) {
+      const res = await fetch(`/api/projects?refresh=${liveFetch ? "true" : "false"}`);
+      const data = await res.json();
+      const sel = document.getElementById("headerProjectSelect");
+      const list = data.projects && data.projects.length ? data.projects : (data.current ? [data.current] : []);
+      if (!list.length) {
+        sel.innerHTML = `<option value="">No project</option>`;
+        return;
+      }
+      sel.innerHTML = list.map(k => `<option value="${escapeHtml(k)}" ${k === data.current ? "selected" : ""}>${escapeHtml(k)}</option>`).join("");
+      if (data.current) {
+        document.getElementById("projectKey").value = data.current;
+      }
+      if (data.warning) {
+        showBanner("statusBanner", `Project refresh warning: ${data.warning}`, "warn");
+      }
+    }
+
+    async function switchActiveProject(projectKey) {
+      if (!projectKey) return;
+      const res = await fetch("/api/projects/switch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project_key: projectKey, sync_team: false })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showBanner("statusBanner", data.detail || "Failed to switch project", "err");
+        return;
+      }
+      document.getElementById("projectKey").value = data.current;
+      await loadHealth();
+      if (document.getElementById("view-team").classList.contains("active")) {
+        await loadTeamPolicy();
+      }
+      showBanner("statusBanner", `Switched active project to ${data.current}.`, "ok");
+    }
+
+    async function resetLocalEnv() {
+      const include_db = document.getElementById("resetIncludeDb").checked;
+      const delete_local_dotenv = document.getElementById("resetDeleteDotenv").checked;
+      if (!confirm("Destroy saved local Jira Sherpa configuration and OS keychain secrets?")) return;
+      const res = await fetch("/api/setup/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ include_db, delete_local_dotenv })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showBanner("setupBanner", data.detail || "Reset failed", "err");
+        return;
+      }
+      await loadHealth();
+      await loadSetupStatus();
+      await refreshProjects(false);
+      await refreshGovernance();
+      showBanner("setupBanner", `Local environment cleared (${data.removed.length} items removed).`, "ok");
+    }
+
     async function refreshGovernance() {
       const [pRes, aRes] = await Promise.all([fetch("/api/proposals"), fetch("/api/audit")]);
       const proposals = await pRes.json();
@@ -251,14 +762,14 @@
         listEl.innerHTML = proposals.slice(0, 8).map(p => `
           <div class="prop-item">
             <div class="prop-head">
-              <strong>${p.id}</strong>
-              <span class="status-pill ${p.status}">${p.status}</span>
+              <strong>${escapeHtml(p.id)}</strong>
+              <span class="status-pill ${escapeHtml(p.status)}">${escapeHtml(p.status)}</span>
             </div>
-            <div>${p.target_issue_key}: <code>${p.from_account_id || "Unassigned"}</code> &rarr; <code>${p.to_account_id}</code></div>
-            <div style="color:var(--muted);font-size:11px;margin:4px 0;">SHA-256: ${p.payload_digest.slice(0, 20)}...</div>
+            <div>${escapeHtml(p.target_issue_key)}: <code>${escapeHtml(p.from_account_id || "Unassigned")}</code> &rarr; <code>${escapeHtml(p.to_account_id)}</code></div>
+            <div style="color:var(--muted);font-size:11px;margin:4px 0;">SHA-256: ${escapeHtml(p.payload_digest.slice(0, 20))}...</div>
             <div class="row" style="margin:8px 0 0;">
-              <button class="approve" onclick="approveProposal('${p.id}')">Approve</button>
-              <button class="apply" onclick="applyProposal('${p.id}')">Apply to Jira</button>
+              <button class="approve" onclick="approveProposal('${escapeHtml(p.id)}')">Approve</button>
+              <button class="apply" onclick="applyProposal('${escapeHtml(p.id)}')">Apply to Jira</button>
             </div>
           </div>
         `).join("");
@@ -266,16 +777,22 @@
 
       document.getElementById("auditBody").innerHTML = events.slice().reverse().slice(0, 20).map(e => `
         <tr>
-          <td>${(e.timestamp || "").replace("T", " ").slice(0, 19)}</td>
-          <td><code>${e.event_type}</code></td>
-          <td>${e.actor}</td>
-          <td>${e.entity_id}</td>
+          <td>${escapeHtml((e.timestamp || "").replace("T", " ").slice(0, 19))}</td>
+          <td><code>${escapeHtml(e.event_type)}</code></td>
+          <td>${escapeHtml(e.actor)}</td>
+          <td>${escapeHtml(e.entity_id)}</td>
         </tr>
       `).join("");
     }
 
-    loadHealth();
-    refreshGovernance();
+    (async () => {
+      const h = await loadHealth();
+      await refreshProjects(false);
+      await refreshGovernance();
+      if (!h.configured) {
+        switchTab("setup");
+      }
+    })();
   </script>
 </body>
 </html>

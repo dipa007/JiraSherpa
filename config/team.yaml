@@ -5,7 +5,7 @@ capacity_unit: story_points
 sprint_duration_days: 14
 policy_version: '1.0'
 source: jsherpa_init
-updated_at: '2026-12-23T09:03:19.527319Z'
+updated_at: '2026-12-23T14:22:42.708048Z'
 thresholds:
   stale_days: 3
   high_wip_ratio: 0.85

@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import os
+
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -36,6 +38,11 @@ class AppSettings(BaseSettings):
     approval_secret: SecretStr | None = None
     authorized_approvers: str | None = None
     write_mode_enabled: bool = False
+
+    def __init__(self, **values: Any) -> None:
+        if os.environ.get("JSHERPA_IGNORE_DOTENV", "").strip().lower() in ("1", "true", "yes"):
+            values.setdefault("_env_file", None)
+        super().__init__(**values)
 
     def model_post_init(self, __context: Any) -> None:
         store = UserConfigStore()

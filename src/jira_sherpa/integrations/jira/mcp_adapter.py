@@ -270,6 +270,21 @@ class MCPJiraGateway(JiraGateway):
             raise RuntimeError(f"Failed to re-fetch {issue_key} after assignment.")
         return updated
 
+    def list_projects(self) -> list[Project]:
+        data = _parse_mcp_json(self._mcp.call_tool("jira_get_all_projects", {}))
+        raw_projects = data if isinstance(data, list) else data.get("projects", [])
+        projects: list[Project] = []
+        for p in raw_projects:
+            if isinstance(p, dict) and p.get("key"):
+                projects.append(
+                    Project(
+                        id=str(p.get("id", "")),
+                        key=str(p["key"]),
+                        name=str(p.get("name") or p["key"]),
+                    )
+                )
+        return projects
+
     def get_issue_changelogs(self, issue_keys: list[str]) -> dict[str, list[dict[str, Any]]]:
         if not issue_keys:
             return {}

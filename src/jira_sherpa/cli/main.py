@@ -5,6 +5,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import Literal
 
+import os
+
 import secrets
 from pathlib import Path
 from jira_sherpa.persistence.repositories.team_config import TeamConfigRepository
@@ -27,6 +29,7 @@ from rich.panel import Panel
 from jira_sherpa.ai.factory import build_llm_adapter
 from jira_sherpa.ai.providers.base import LLMAdapter
 from jira_sherpa.ai.router import IntentRouter
+from jira_sherpa.persistence.user_config import UserConfig, UserConfigStore
 
 from jira_sherpa.integrations.jira.base import JiraGateway
 
@@ -525,8 +528,106 @@ def serve(
         f"[green]Starting Jira Sherpa UI[/green] at http://{host}:{port} "
         f"(mode={'mock' if mock else 'live'})"
     )
+    uvicorn.run(create_app(mock=mock, config_path=config), host=host, port=port)
+
+
+@app.command("start")
+def start(
+    port: int = typer.Option(8765, "--port", help="Localhost port"),
+    no_browser: bool = typer.Option(False, "--no-browser", help="Do not auto-open the browser"),
+    ignore_env: bool = typer.Option(False, "--ignore-env", help="Ignore local .env file and use ~/.jira-sherpa only"),
+    config: Path | None = typer.Option(None, "--config"),
+    mock: bool = typer.Option(False, "--mock", help="Run in offline mock mode"),
+) -> None:
+    """Launch the secured local Jira Sherpa server and open the browser Setup/Workspace UI."""
+    if ignore_env:
+        os.environ["JSHERPA_IGNORE_DOTENV"] = "1"
+    
+    import threading
+    import webbrowser
+    import uvicorn
+    from jira_sherpa.web.api import create_app
+
+    host = "127.0.0.1"
+    token = secrets.token_urlsafe(24)
+    url = f"http://{host}:{port}/?token={token}"
+
+    console.print("[bold green]Jira Sherpa local control plane ready[/bold green]")
+    console.print(f"Open: [cyan]{url}[/cyan]")
+    console.print("[dim]Bound strictly to 127.0.0.1 with per-launch HttpOnly session protection.[/dim]")
+
+    if not no_browser:
+        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+
     uvicorn.run(
-        create_app(mock=mock, config_path=config or Path("./config/team.yaml")),
+        create_app(mock=mock, config_path=config, auth_token=token),
         host=host,
         port=port,
+        log_level="warning",
     )
+
+@app.command("projects")
+def list_projects_cmd(
+    live: bool = typer.Option(False, "--live", help="Fetch all accessible projects from Jira"),
+    mock: bool = typer.Option(False, "--mock"),
+) -> None:
+    """List saved (or live Jira) projects and highlight the active default."""
+    settings = AppSettings()
+    store = UserConfigStore()
+    saved = set(store.list_saved_projects())
+    if live or mock:
+        gateway = _build_gateway(settings, mock)
+        for p in gateway.list_projects():
+            saved.add(p.key)
+            console.print(f"  {'*' if p.key == settings.default_project else ' '} [bold]{p.key}[/bold] — {p.name}")
+        return
+    if not saved:
+        console.print("[dim]No saved projects yet. Run `jsherpa start` or `jsherpa switch <KEY>`.[/dim]")
+        return
+    for key in sorted(saved):
+        marker = "[green]*[/green]" if key == settings.default_project else " "
+        console.print(f"  {marker} [bold]{key}[/bold]")
+
+
+@app.command("switch")
+def switch_project(
+    project_key: str = typer.Argument(..., help="Jira project key to make active"),
+    sync: bool = typer.Option(False, "--sync", help="Also sync team members from Jira for this project"),
+    mock: bool = typer.Option(False, "--mock"),
+) -> None:
+    """Switch the active default Jira project shared by CLI and Web UI."""
+    key = project_key.strip().upper()
+    store = UserConfigStore()
+    uc = store.load() if store.exists() else UserConfig()
+    uc.default_project = key
+    known = set(store.list_saved_projects())
+    known.add(key)
+    uc.known_projects = sorted(known)
+    store.save(uc)
+    console.print(f"[green]Active project switched to[/green] [bold]{key}[/bold]")
+
+    if sync:
+        settings = AppSettings()
+        gateway = _build_gateway(settings, mock)
+        team_path = settings.resolve_team_config(key)
+        repo = TeamConfigRepository(team_path)
+        policy = repo.build_or_sync_from_users(project_key=key, users=gateway.list_project_users(key), sync=True)
+        repo.save_policy(policy)
+        console.print(f"[green]Synced {len(policy.members)} team member(s) to {team_path}[/green]")
+
+
+@app.command("reset")
+def reset_env(
+    include_db: bool = typer.Option(False, "--include-db", help="Also delete SQLite proposals and audit trail"),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Skip confirmation prompt"),
+) -> None:
+    """Destroy saved ~/.jira-sherpa config, team policies, and OS keychain secrets."""
+    store = UserConfigStore()
+    if not yes:
+        confirmed = typer.confirm(f"Wipe Jira Sherpa config and OS keychain secrets in {store.base_dir}?")
+        if not confirmed:
+            raise typer.Exit(code=0)
+    result = store.reset(include_db=include_db)
+    console.print(f"[yellow]Local Jira Sherpa environment reset[/yellow] ({len(result['removed'])} items cleared).")
+    if Path(".env").exists():
+        console.print("[dim]Note: A local .env file still exists in this folder; pass --ignore-env or delete it manually if desired.[/dim]")

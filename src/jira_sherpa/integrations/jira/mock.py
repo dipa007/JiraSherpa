@@ -33,6 +33,12 @@ class MockJiraGateway(JiraGateway):
     def get_project(self, project_key: str) -> Project:
         return Project(id="10001", key=project_key, name=f"Mock {project_key} Project")
 
+    def list_projects(self) -> list[Project]:
+        return [
+            Project(id="10001", key="PROJ", name="Mock Engineering Project"),
+            Project(id="10002", key="DEMO", name="Mock Demo Board"),
+        ]
+
     def get_sprint(self, sprint_id: int) -> Sprint:
         now = datetime.now(timezone.utc)
         return Sprint(
