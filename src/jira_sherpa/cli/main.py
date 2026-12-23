@@ -26,6 +26,7 @@ from jira_sherpa.persistence.sqlite_store import GovernanceStore
 from rich.panel import Panel
 from jira_sherpa.ai.factory import build_llm_adapter
 from jira_sherpa.ai.providers.base import LLMAdapter
+from jira_sherpa.ai.router import IntentRouter
 
 from jira_sherpa.integrations.jira.base import JiraGateway
 
@@ -448,3 +449,35 @@ def audit_log(
             json.dumps(ev.sanitized_metadata),
         )
     console.print(table)
+
+@app.command("ask")
+def ask(
+    question: str = typer.Argument(..., help="Natural-language question for Jira Sherpa"),
+    project: str = typer.Option(..., "--project", help="Jira project key (e.g. SHERPA)"),
+    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    output_format: Literal["text", "json"] = typer.Option("text", "--format"),
+    mock: bool = typer.Option(False, "--mock"),
+) -> None:
+    """Route a natural-language question to a safe, read-only or gated workflow."""
+    settings = AppSettings()
+    llm = _build_llm(settings, mock)
+    decision = IntentRouter(llm).route(question)
+
+    if decision.workflow == "unsupported":
+        console.print(f"[red]BLOCKED BY ROUTER:[/red] {decision.reason}")
+        raise typer.Exit(code=4)
+
+    if decision.workflow == "suggest-owner" and not decision.issue_key:
+        console.print("[yellow]CLARIFICATION NEEDED:[/yellow] Include a Jira issue key (e.g., SHERPA-8) for owner suggestions.")
+        raise typer.Exit(code=2)
+
+    if output_format == "text":
+        console.print(f"[dim]Routed to:[/dim] [bold cyan]{decision.workflow}[/bold cyan] — {decision.reason}")
+
+    req = WorkflowRequest(
+        workflow=decision.workflow,
+        project_key=project,
+        issue_key=decision.issue_key,
+        since=decision.since,
+    )
+    _run_workflow_cli(req, config, mock, output_format)
