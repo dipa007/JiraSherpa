@@ -16,6 +16,42 @@ from rich.table import Table
 from jira_sherpa.config import AppSettings
 from jira_sherpa.integrations.jira.mock import MockJiraGateway
 from jira_sherpa.observability.logging import configure_logging
+from jira_sherpa.application.workflows.models import WorkflowRequest, WorkflowResult
+from jira_sherpa.application.workflows.runner import WorkflowRunner
+
+
+def _run_workflow_cli(
+    req: WorkflowRequest,
+    config: Path,
+    mock: bool,
+    output_format: Literal["text", "json"],
+) -> None:
+    if not mock:
+        console.print("[red]ERROR:[/red] Live MCP workflow execution requires Phase 2 live tool binding. Pass --mock.")
+        raise typer.Exit(code=3)
+
+    runner = WorkflowRunner(gateway=MockJiraGateway(), team_repo=TeamConfigRepository(config))
+    result: WorkflowResult = runner.run(req)
+
+    if output_format == "json":
+        typer.echo(result.model_dump_json(indent=2))
+    else:
+        console.print(f"[bold cyan]{result.workflow}[/bold cyan] ({result.status}) — {result.summary}")
+        if result.findings:
+            console.print(f"Findings: {len(result.findings)}")
+            for item in result.findings[:10]:
+                console.print(f"  • {item}")
+        if result.proposals:
+            console.print(f"[yellow]Proposals (DRY-RUN):[/yellow] {len(result.proposals)}")
+            for prop in result.proposals:
+                console.print(
+                    f"  → {prop.target_issue_key}: {prop.from_account_id} -> {prop.to_account_id} ({prop.reason})"
+                )
+        for caveat in result.caveats:
+            console.print(f"[dim]Caveat: {caveat}[/dim]")
+
+    if result.status == "failed":
+        raise typer.Exit(code=1)
 
 app = typer.Typer(name="jsherpa", help="Jira Sherpa — Controlled AI Agile Operations Co-Pilot")
 console = Console()
@@ -135,3 +171,103 @@ def init(
         f"[green]Initialized team policy:[/green] {saved_path} "
         f"({len(policy.members)} members synced for {project})"
     )
+
+
+
+@app.command("shape-sprint")
+def shape_sprint(
+    project: str = typer.Option(..., "--project"),
+    sprint: int = typer.Option(1, "--sprint"),
+    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    output_format: Literal["text", "json"] = typer.Option("text", "--format"),
+    mock: bool = typer.Option(False, "--mock"),
+) -> None:
+    _run_workflow_cli(WorkflowRequest(workflow="shape-sprint", project_key=project, sprint_id=sprint), config, mock, output_format)
+
+
+@app.command("triage-queue")
+def triage_queue(
+    project: str = typer.Option(..., "--project"),
+    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    output_format: Literal["text", "json"] = typer.Option("text", "--format"),
+    mock: bool = typer.Option(False, "--mock"),
+) -> None:
+    _run_workflow_cli(WorkflowRequest(workflow="triage-queue", project_key=project), config, mock, output_format)
+
+
+@app.command("suggest-owner")
+def suggest_owner(
+    issue: str = typer.Option(..., "--issue"),
+    project: str = typer.Option("PROJ", "--project"),
+    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    output_format: Literal["text", "json"] = typer.Option("text", "--format"),
+    mock: bool = typer.Option(False, "--mock"),
+) -> None:
+    _run_workflow_cli(WorkflowRequest(workflow="suggest-owner", project_key=project, issue_key=issue), config, mock, output_format)
+
+
+@app.command("balance-load")
+def balance_load(
+    project: str = typer.Option(..., "--project"),
+    sprint: int = typer.Option(1, "--sprint"),
+    dry_run: bool = typer.Option(True, "--dry-run/--no-dry-run"),
+    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    output_format: Literal["text", "json"] = typer.Option("text", "--format"),
+    mock: bool = typer.Option(False, "--mock"),
+) -> None:
+    _run_workflow_cli(WorkflowRequest(workflow="balance-load", project_key=project, sprint_id=sprint, dry_run=dry_run), config, mock, output_format)
+
+
+@app.command("inspect-sprint")
+def inspect_sprint(
+    project: str = typer.Option(..., "--project"),
+    sprint: int = typer.Option(1, "--sprint"),
+    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    output_format: Literal["text", "json"] = typer.Option("text", "--format"),
+    mock: bool = typer.Option(False, "--mock"),
+) -> None:
+    _run_workflow_cli(WorkflowRequest(workflow="inspect-sprint", project_key=project, sprint_id=sprint), config, mock, output_format)
+
+
+@app.command("surface-risk")
+def surface_risk(
+    project: str = typer.Option(..., "--project"),
+    sprint: int = typer.Option(1, "--sprint"),
+    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    output_format: Literal["text", "json"] = typer.Option("text", "--format"),
+    mock: bool = typer.Option(False, "--mock"),
+) -> None:
+    _run_workflow_cli(WorkflowRequest(workflow="surface-risk", project_key=project, sprint_id=sprint), config, mock, output_format)
+
+
+@app.command("progress-pulse")
+def progress_pulse(
+    project: str = typer.Option(..., "--project"),
+    since: str | None = typer.Option(None, "--since"),
+    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    output_format: Literal["text", "json"] = typer.Option("text", "--format"),
+    mock: bool = typer.Option(False, "--mock"),
+) -> None:
+    _run_workflow_cli(WorkflowRequest(workflow="progress-pulse", project_key=project, since=since), config, mock, output_format)
+
+
+@app.command("standup-brief")
+def standup_brief(
+    project: str = typer.Option(..., "--project"),
+    target_date: str | None = typer.Option(None, "--date"),
+    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    output_format: Literal["text", "json"] = typer.Option("text", "--format"),
+    mock: bool = typer.Option(False, "--mock"),
+) -> None:
+    _run_workflow_cli(WorkflowRequest(workflow="standup-brief", project_key=project, target_date=target_date), config, mock, output_format)
+
+
+@app.command("retro-notes")
+def retro_notes(
+    project: str = typer.Option(..., "--project"),
+    sprint: int = typer.Option(1, "--sprint"),
+    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    output_format: Literal["text", "json"] = typer.Option("text", "--format"),
+    mock: bool = typer.Option(False, "--mock"),
+) -> None:
+    _run_workflow_cli(WorkflowRequest(workflow="retro-notes", project_key=project, sprint_id=sprint), config, mock, output_format)
