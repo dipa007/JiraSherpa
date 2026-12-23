@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import shlex
 from typing import Any
 
@@ -11,11 +12,16 @@ from mcp.client.stdio import stdio_client
 class MCPStdioClient:
     """Thin stdio MCP client with runtime tool discovery."""
 
-    def __init__(self, command_str: str) -> None:
+    def __init__(self, command_str: str, env_overrides: dict[str, str] | None = None) -> None:
         parts = shlex.split(command_str)
         if not parts:
             raise ValueError("MCP_SERVER_COMMAND cannot be empty.")
-        self._params = StdioServerParameters(command=parts[0], args=parts[1:])
+
+        env = os.environ.copy()
+        if env_overrides:
+            env.update({k: v for k, v in env_overrides.items() if v})
+
+        self._params = StdioServerParameters(command=parts[0], args=parts[1:], env=env)
 
     async def _list_tools_async(self) -> list[str]:
         async with stdio_client(self._params) as (read, write):

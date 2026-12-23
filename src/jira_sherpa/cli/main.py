@@ -15,12 +15,48 @@ from rich.table import Table
 
 from jira_sherpa.config import AppSettings
 from jira_sherpa.integrations.jira.mock import MockJiraGateway
+from jira_sherpa.integrations.jira.mcp_adapter import MCPJiraGateway
+from jira_sherpa.integrations.mcp.client import MCPStdioClient
 from jira_sherpa.observability.logging import configure_logging
 from jira_sherpa.application.workflows.models import WorkflowRequest, WorkflowResult
 from jira_sherpa.application.workflows.runner import WorkflowRunner
 from jira_sherpa.governance.executor import MutationExecutor, StaleStateError
 from jira_sherpa.governance.service import GovernanceError, GovernanceService
 from jira_sherpa.persistence.sqlite_store import GovernanceStore
+from rich.panel import Panel
+from jira_sherpa.ai.factory import build_llm_adapter
+from jira_sherpa.ai.providers.base import LLMAdapter
+
+from jira_sherpa.integrations.jira.base import JiraGateway
+
+
+def _build_gateway(settings: AppSettings, mock: bool) -> JiraGateway:
+    if mock:
+        return MockJiraGateway()
+    if not settings.mcp_server_command or not settings.jira_site_url:
+        console.print("[red]ERROR:[/red] Live mode requires JIRA_SITE_URL and MCP_SERVER_COMMAND in .env (or pass --mock).")
+        raise typer.Exit(code=3)
+    mcp_env = {
+        "JIRA_URL": settings.jira_site_url,
+        "JIRA_USERNAME": settings.jira_username or "",
+        "JIRA_API_TOKEN": settings.jira_api_token.get_secret_value()
+        if settings.jira_api_token
+        else "",
+    }
+    return MCPJiraGateway(MCPStdioClient(settings.mcp_server_command, env_overrides=mcp_env))
+
+def _build_llm(settings: AppSettings, mock: bool) -> LLMAdapter:
+    try:
+        return build_llm_adapter(
+            provider=settings.llm_provider,
+            api_key=settings.llm_api_key.get_secret_value() if settings.llm_api_key else None,
+            base_url=settings.llm_base_url,
+            model=settings.llm_model,
+            mock=mock,
+        )
+    except ValueError as exc:
+        console.print(f"[red]LLM CONFIG ERROR:[/red] {exc}")
+        raise typer.Exit(code=2)
 
 
 
@@ -31,26 +67,42 @@ def _run_workflow_cli(
     mock: bool,
     output_format: Literal["text", "json"],
 ) -> None:
-    if not mock:
-        console.print("[red]ERROR:[/red] Live MCP workflow execution requires Phase 2 live tool binding. Pass --mock.")
-        raise typer.Exit(code=3)
+    settings = AppSettings()
+    gateway = _build_gateway(settings, mock)
+    llm = _build_llm(settings, mock)
 
-    runner = WorkflowRunner(gateway=MockJiraGateway(), team_repo=TeamConfigRepository(config))
+    runner = WorkflowRunner(gateway=gateway, team_repo=TeamConfigRepository(config), llm=llm)
     result: WorkflowResult = runner.run(req)
+
+    saved_ids: list[str] = []
+    if result.proposals:
+        _, gov = _get_governance_stack(settings)
+        for prop in result.proposals:
+            saved = gov.create_proposal(
+                run_id=result.run_id,
+                correlation_id=result.correlation_id,
+                target_issue_key=prop.target_issue_key,
+                from_account_id=prop.from_account_id,
+                to_account_id=prop.to_account_id,
+                expected_state={"assignee_account_id": prop.from_account_id},
+            )
+            saved_ids.append(saved.id)
 
     if output_format == "json":
         typer.echo(result.model_dump_json(indent=2))
     else:
         console.print(f"[bold cyan]{result.workflow}[/bold cyan] ({result.status}) — {result.summary}")
+        if result.ai_analysis:
+            console.print(Panel(result.ai_analysis, title=f"AI Analysis ({settings.llm_provider if not mock else 'mock'})", border_style="green"))
         if result.findings:
             console.print(f"Findings: {len(result.findings)}")
             for item in result.findings[:10]:
                 console.print(f"  • {item}")
         if result.proposals:
-            console.print(f"[yellow]Proposals (DRY-RUN):[/yellow] {len(result.proposals)}")
-            for prop in result.proposals:
+            console.print(f"[yellow]Proposals (DRY-RUN, saved to DB):[/yellow] {len(result.proposals)}")
+            for prop, pid in zip(result.proposals, saved_ids):
                 console.print(
-                    f"  → {prop.target_issue_key}: {prop.from_account_id} -> {prop.to_account_id} ({prop.reason})"
+                    f"  → [bold]{pid}[/bold] | {prop.target_issue_key}: {prop.from_account_id} -> {prop.to_account_id} ({prop.reason})"
                 )
         for caveat in result.caveats:
             console.print(f"[dim]Caveat: {caveat}[/dim]")
@@ -98,7 +150,22 @@ def doctor(
     if settings.write_mode_enabled and not settings.approval_secret:
         issues.append("WRITE_MODE_ENABLED=true requires APPROVAL_SECRET to be set.")
 
-    capabilities = MockJiraGateway().discover_capabilities() if mock else None
+    if mock:
+        capabilities = MockJiraGateway().discover_capabilities()
+    elif not issues and settings.mcp_server_command:
+        mcp_env = {
+            "JIRA_URL": settings.jira_site_url or "",
+            "JIRA_USERNAME": settings.jira_username or "",
+            "JIRA_API_TOKEN": settings.jira_api_token.get_secret_value()
+            if settings.jira_api_token
+            else "",
+        }
+        mcp_client = MCPStdioClient(settings.mcp_server_command, env_overrides=mcp_env)
+        capabilities = MCPJiraGateway(mcp_client).discover_capabilities()
+        if not capabilities.connected:
+            issues.append(f"MCP connection failed: {capabilities.missing_capabilities}")
+    else:
+        capabilities = None
     status = "success" if not issues else "failed"
 
     payload = {
@@ -174,11 +241,9 @@ def init(
     mock: bool = typer.Option(False, "--mock", help="Use deterministic mock Jira data"),
 ) -> None:
     """Auto-generate or sync config/team.yaml from Jira project users."""
-    if not mock:
-        console.print("[red]ERROR:[/red] Live MCP user sync requires a configured MCP server. Use --mock for offline init.")
-        raise typer.Exit(code=3)
+    settings = AppSettings()
+    gateway = _build_gateway(settings, mock)
 
-    gateway = MockJiraGateway()
     users = gateway.list_project_users(project)
     repo = TeamConfigRepository(config)
     policy = repo.build_or_sync_from_users(project_key=project, users=users, sync=sync)
@@ -326,15 +391,12 @@ def proposals_apply(
     mock: bool = typer.Option(False, "--mock"),
 ) -> None:
     """Verify approval, revalidate live Jira state, and execute the approved assignment."""
-    if not mock:
-        console.print("[red]ERROR:[/red] Live MCP mutation requires live tool binding. Pass --mock.")
-        raise typer.Exit(code=3)
-
     settings = AppSettings()
+    gateway = _build_gateway(settings, mock)
     store, gov = _get_governance_stack(settings)
     policy, _ = TeamConfigRepository(config).get_policy(project)
     executor = MutationExecutor(
-        gateway=MockJiraGateway(),
+        gateway=gateway,
         store=store,
         governance=gov,
         write_mode_enabled=settings.write_mode_enabled,

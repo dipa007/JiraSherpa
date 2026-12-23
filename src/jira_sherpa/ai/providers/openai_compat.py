@@ -19,7 +19,7 @@ class MockLLMAdapter(LLMAdapter):
 class OpenAICompatibleAdapter(LLMAdapter):
     """Works with DeepSeek, Groq, OpenAI, or any OpenAI-compatible chat completions endpoint."""
 
-    def __init__(self, base_url: str, api_key: str, model: str, timeout_s: int = 20) -> None:
+    def __init__(self, base_url: str, api_key: str, model: str, timeout_s: int = 60) -> None:
         self._url = base_url.rstrip("/") + "/chat/completions"
         self._api_key = api_key
         self._model = model

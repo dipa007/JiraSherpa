@@ -4,6 +4,9 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
+from jira_sherpa.ai.providers.base import LLMAdapter
+from jira_sherpa.ai.providers.openai_compat import MockLLMAdapter
+from jira_sherpa.ai.synthesizer import WorkflowSynthesizer
 from jira_sherpa.application.workflows.models import (
     ActionProposalPreview,
     WorkflowRequest,
@@ -25,9 +28,11 @@ class WorkflowRunner:
         self,
         gateway: JiraGateway,
         team_repo: TeamConfigRepository,
+        llm: LLMAdapter | None = None,
     ) -> None:
         self._gateway = gateway
         self._team_repo = team_repo
+        self._synthesizer = WorkflowSynthesizer(llm or MockLLMAdapter())
         self._assignment = AssignmentService()
         self._balancer = LoadBalancer(self._assignment)
         self._inspector = SprintInspector()
@@ -64,8 +69,20 @@ class WorkflowRunner:
         if req.workflow not in handlers:
             raise ValueError(f"Unknown workflow: {req.workflow}")
 
-        summary, findings, proposals, extra_caveats, status = handlers[req.workflow](req, policy)
+        issues = self._fetch_issues(req)
+        summary, findings, proposals, extra_caveats, status = handlers[req.workflow](req, policy, issues)
         caveats.extend(extra_caveats)
+
+        ai_analysis: str | None = None
+        if status not in ("failed", "blocked"):
+            ai_analysis, llm_caveat = self._synthesizer.synthesize(
+                workflow=req.workflow,
+                deterministic_summary=summary,
+                findings=findings,
+                issues=issues,
+            )
+            if llm_caveat:
+                caveats.append(llm_caveat)
 
         return WorkflowResult(
             run_id=run_id,
@@ -74,6 +91,7 @@ class WorkflowRunner:
             status=status,
             source=source,
             summary=summary,
+            ai_analysis=ai_analysis,
             findings=findings,
             proposals=proposals,
             caveats=caveats,
@@ -83,9 +101,8 @@ class WorkflowRunner:
         return self._gateway.list_sprint_issues(req.project_key, req.sprint_id or 1)
 
     def _shape_sprint(
-        self, req: WorkflowRequest, policy: TeamPolicy
+        self, req: WorkflowRequest, policy: TeamPolicy, issues: list[Issue]
     ) -> tuple[str, list[dict[str, Any]], list[ActionProposalPreview], list[str], str]:
-        issues = self._fetch_issues(req)
         total_capacity = sum(m.capacity_points for m in policy.members if m.active)
         if total_capacity <= 0:
             total_capacity = 20.0
@@ -134,9 +151,8 @@ class WorkflowRunner:
         return summary, included + deferred, [], caveats, "success"
 
     def _triage_queue(
-        self, req: WorkflowRequest, policy: TeamPolicy
+        self, req: WorkflowRequest, policy: TeamPolicy, issues: list[Issue]
     ) -> tuple[str, list[dict[str, Any]], list[ActionProposalPreview], list[str], str]:
-        issues = self._fetch_issues(req)
         findings: list[dict[str, Any]] = []
         for issue in issues:
             missing: list[str] = []
@@ -160,9 +176,8 @@ class WorkflowRunner:
         return summary, findings, [], [], "success"
 
     def _suggest_owner(
-        self, req: WorkflowRequest, policy: TeamPolicy
+        self, req: WorkflowRequest, policy: TeamPolicy, issues: list[Issue]
     ) -> tuple[str, list[dict[str, Any]], list[ActionProposalPreview], list[str], str]:
-        issues = self._fetch_issues(req)
         target = next((i for i in issues if i.key == req.issue_key), None)
         if not target:
             return f"Issue {req.issue_key} not found.", [], [], ["Issue key not in retrieved set."], "failed"
@@ -200,9 +215,8 @@ class WorkflowRunner:
         return summary, findings, proposals, [], "success"
 
     def _balance_load(
-        self, req: WorkflowRequest, policy: TeamPolicy
+        self, req: WorkflowRequest, policy: TeamPolicy, issues: list[Issue]
     ) -> tuple[str, list[dict[str, Any]], list[ActionProposalPreview], list[str], str]:
-        issues = self._fetch_issues(req)
         if not policy.members:
             return (
                 "Cannot balance load without team members in team.yaml.",
@@ -234,26 +248,23 @@ class WorkflowRunner:
         return summary, findings, proposals, [], "success"
 
     def _inspect_sprint(
-        self, req: WorkflowRequest, policy: TeamPolicy
+        self, req: WorkflowRequest, policy: TeamPolicy, issues: list[Issue]
     ) -> tuple[str, list[dict[str, Any]], list[ActionProposalPreview], list[str], str]:
-        issues = self._fetch_issues(req)
         findings = [f.model_dump() for f in self._inspector.inspect(issues, policy)]
         summary = f"Sprint inspection found {len(findings)} issue(s) requiring attention."
         return summary, findings, [], [], "success"
 
     def _surface_risk(
-        self, req: WorkflowRequest, policy: TeamPolicy
+        self, req: WorkflowRequest, policy: TeamPolicy, issues: list[Issue]
     ) -> tuple[str, list[dict[str, Any]], list[ActionProposalPreview], list[str], str]:
-        issues = self._fetch_issues(req)
         raw_findings = self._inspector.inspect(issues, policy)
         high_or_med = [f.model_dump() for f in raw_findings if f.severity in ("high", "medium")]
         summary = f"Surfaced {len(high_or_med)} medium/high delivery risk(s)."
         return summary, high_or_med, [], [], "success"
 
     def _progress_pulse(
-        self, req: WorkflowRequest, policy: TeamPolicy
+        self, req: WorkflowRequest, policy: TeamPolicy, issues: list[Issue]
     ) -> tuple[str, list[dict[str, Any]], list[ActionProposalPreview], list[str], str]:
-        issues = self._fetch_issues(req)
         by_status: dict[str, list[str]] = {}
         for issue in issues:
             by_status.setdefault(issue.status, []).append(issue.key)
@@ -264,9 +275,8 @@ class WorkflowRunner:
         return summary, findings, [], caveats, "partial"
 
     def _standup_brief(
-        self, req: WorkflowRequest, policy: TeamPolicy
+        self, req: WorkflowRequest, policy: TeamPolicy, issues: list[Issue]
     ) -> tuple[str, list[dict[str, Any]], list[ActionProposalPreview], list[str], str]:
-        issues = self._fetch_issues(req)
         completed = [i.key for i in issues if is_done(i)]
         in_progress = [
             {"issue_key": i.key, "assignee": i.assignee.display_name if i.assignee else "Unassigned"}
@@ -289,9 +299,8 @@ class WorkflowRunner:
         return summary, findings, [], caveats, "success"
 
     def _retro_notes(
-        self, req: WorkflowRequest, policy: TeamPolicy
+        self, req: WorkflowRequest, policy: TeamPolicy, issues: list[Issue]
     ) -> tuple[str, list[dict[str, Any]], list[ActionProposalPreview], list[str], str]:
-        issues = self._fetch_issues(req)
         inspected = self._inspector.inspect(issues, policy)
         stale_keys = [f.issue_key for f in inspected if f.category == "stale"]
         unestimated_keys = [f.issue_key for f in inspected if f.category == "missing_estimate"]

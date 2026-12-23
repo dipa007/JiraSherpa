@@ -46,6 +46,7 @@ class WorkflowResult(BaseModel):
     generated_at: datetime = Field(default_factory=utc_now)
     source: WorkflowSource
     summary: str
+    ai_analysis: str | None = None
     findings: list[dict[str, Any]] = Field(default_factory=list)
     proposals: list[ActionProposalPreview] = Field(default_factory=list)
     caveats: list[str] = Field(default_factory=list)

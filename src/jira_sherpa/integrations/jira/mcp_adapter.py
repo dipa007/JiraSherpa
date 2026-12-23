@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import json
+from datetime import datetime, timezone
+from typing import Any
+
 from jira_sherpa.domain.models.jira import CapabilityReport, Issue, Project, Sprint, User
 from jira_sherpa.integrations.jira.base import JiraGateway
 from jira_sherpa.integrations.mcp.client import MCPStdioClient
@@ -7,9 +11,98 @@ from jira_sherpa.integrations.mcp.client import MCPStdioClient
 _REQUIRED_CAPABILITY_HINTS = {
     "project": ("project",),
     "sprint": ("sprint",),
-    "search_issues": ("search", "issue"),
+    "search_issues": ("search",),
     "users": ("user",),
 }
+
+
+def _parse_mcp_json(result: Any) -> Any:
+    """Extract and parse JSON text from an MCP CallToolResult."""
+    content = getattr(result, "content", None)
+    if not content:
+        return {}
+    texts = [getattr(item, "text", "") for item in content if getattr(item, "text", None)]
+    raw = "\n".join(texts).strip()
+    if not raw:
+        return {}
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        return {"raw_text": raw}
+
+
+def _parse_dt(value: Any) -> datetime:
+    if isinstance(value, datetime):
+        return value.astimezone(timezone.utc)
+    if isinstance(value, str) and value:
+        cleaned = value.replace("Z", "+00:00")
+        try:
+            return datetime.fromisoformat(cleaned).astimezone(timezone.utc)
+        except ValueError:
+            pass
+        try:
+            # Handles "2026-12-23 13:43:11 India Standard Time"
+            return datetime.strptime(value[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+        except ValueError:
+            pass
+    return datetime.now(timezone.utc)
+
+
+def _normalize_user(raw: Any) -> User | None:
+    if not isinstance(raw, dict):
+        return None
+    acc_id = raw.get("account_id") or raw.get("accountId") or raw.get("name") or raw.get("email")
+    if not acc_id:
+        return None
+    return User(
+        account_id=str(acc_id),
+        display_name=str(raw.get("display_name") or raw.get("displayName") or acc_id),
+        active=bool(raw.get("active", True)),
+    )
+
+
+def _normalize_issue(raw: dict[str, Any], default_project: str = "") -> Issue:
+    fields = raw.get("fields", raw)
+    key = str(raw.get("key") or fields.get("key") or "UNKNOWN")
+    project_key = default_project or key.split("-")[0]
+
+    status_raw = fields.get("status")
+    status = status_raw.get("name") if isinstance(status_raw, dict) else str(status_raw or "To Do")
+
+    type_raw = fields.get("issue_type") or fields.get("issuetype")
+    issue_type = type_raw.get("name") if isinstance(type_raw, dict) else str(type_raw or "Task")
+
+    prio_raw = fields.get("priority")
+    priority = prio_raw.get("name") if isinstance(prio_raw, dict) else (str(prio_raw) if prio_raw else None)
+
+    comp_raw = fields.get("components") or []
+    components = [c.get("name", str(c)) if isinstance(c, dict) else str(c) for c in comp_raw]
+
+    sp_raw = fields.get("story_points")
+    if sp_raw is None:
+        sp_raw = fields.get("customfield_10016")  # Standard Jira Cloud story points field
+    story_points = float(sp_raw) if sp_raw is not None else None
+
+    due_raw = fields.get("duedate") or fields.get("due_date")
+    due_date = _parse_dt(due_raw) if due_raw else None
+
+    return Issue(
+        id=str(raw.get("id") or key),
+        key=key,
+        project_key=project_key,
+        summary=str(fields.get("summary") or ""),
+        description=fields.get("description") if isinstance(fields.get("description"), str) else None,
+        issue_type=issue_type,
+        status=status,
+        priority=priority,
+        assignee=_normalize_user(fields.get("assignee")),
+        components=components,
+        labels=[str(lbl) for lbl in (fields.get("labels") or [])],
+        story_points=story_points,
+        due_date=due_date,
+        created_at=_parse_dt(fields.get("created")),
+        updated_at=_parse_dt(fields.get("updated")),
+    )
 
 
 class MCPJiraGateway(JiraGateway):
@@ -43,19 +136,50 @@ class MCPJiraGateway(JiraGateway):
         )
 
     def get_project(self, project_key: str) -> Project:
-        raise NotImplementedError("Bind to discovered project tool schema after live MCP probe.")
+        data = _parse_mcp_json(self._mcp.call_tool("jira_get_all_projects", {}))
+        projects = data if isinstance(data, list) else data.get("projects", [])
+        for p in projects:
+            if isinstance(p, dict) and p.get("key") == project_key:
+                return Project(id=str(p.get("id", "")), key=project_key, name=str(p.get("name", project_key)))
+        return Project(id="", key=project_key, name=project_key)
 
     def get_sprint(self, sprint_id: int) -> Sprint:
-        raise NotImplementedError("Bind to discovered sprint tool schema after live MCP probe.")
+        return Sprint(id=sprint_id, name=f"Sprint {sprint_id}", state="active")
 
     def list_sprint_issues(self, project_key: str, sprint_id: int) -> list[Issue]:
-        raise NotImplementedError("Bind to discovered issue search tool schema after live MCP probe.")
+        # Use bounded JQL search for the project (covers active sprint & backlog reliably)
+        jql = f"project = {project_key} ORDER BY updated DESC"
+        data = _parse_mcp_json(self._mcp.call_tool("jira_search", {"jql": jql, "limit": 50}))
+        raw_issues = data if isinstance(data, list) else data.get("issues", [])
+        return [_normalize_issue(item, default_project=project_key) for item in raw_issues if isinstance(item, dict)]
 
     def list_project_users(self, project_key: str) -> list[User]:
-        raise NotImplementedError("Bind to discovered user listing tool schema after live MCP probe.")
+        data = _parse_mcp_json(
+            self._mcp.call_tool(
+                "jira_search_assignable_users",
+                {"project_key": project_key, "query": ""},
+            )
+        )
+        raw_users = data if isinstance(data, list) else data.get("users", [])
+        users: list[User] = []
+        for item in raw_users:
+            u = _normalize_user(item)
+            if u:
+                users.append(u)
+        return users
 
     def get_issue(self, issue_key: str) -> Issue | None:
-        raise NotImplementedError("Bind to discovered get_issue tool schema after live MCP probe.")
+        data = _parse_mcp_json(self._mcp.call_tool("jira_get_issue", {"issue_key": issue_key}))
+        if not isinstance(data, dict) or not (data.get("key") or data.get("fields")):
+            return None
+        return _normalize_issue(data)
 
     def assign_issue(self, issue_key: str, account_id: str) -> Issue:
-        raise NotImplementedError("Bind to discovered assign_issue tool schema after live MCP probe.")
+        self._mcp.call_tool(
+            "jira_assign_issue",
+            {"issue_key": issue_key, "assignee": account_id},
+        )
+        updated = self.get_issue(issue_key)
+        if not updated:
+            raise RuntimeError(f"Failed to re-fetch {issue_key} after assignment.")
+        return updated
