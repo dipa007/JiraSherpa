@@ -259,7 +259,7 @@ def init(
 @app.command("shape-sprint")
 def shape_sprint(
     project: str = typer.Option(..., "--project"),
-    sprint: int = typer.Option(1, "--sprint"),
+    sprint: int | None = typer.Option(None, "--sprint"),
     config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
     output_format: Literal["text", "json"] = typer.Option("text", "--format"),
     mock: bool = typer.Option(False, "--mock"),
@@ -291,7 +291,7 @@ def suggest_owner(
 @app.command("balance-load")
 def balance_load(
     project: str = typer.Option(..., "--project"),
-    sprint: int = typer.Option(1, "--sprint"),
+    sprint: int | None = typer.Option(None, "--sprint"),
     dry_run: bool = typer.Option(True, "--dry-run/--no-dry-run"),
     config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
     output_format: Literal["text", "json"] = typer.Option("text", "--format"),
@@ -303,7 +303,7 @@ def balance_load(
 @app.command("inspect-sprint")
 def inspect_sprint(
     project: str = typer.Option(..., "--project"),
-    sprint: int = typer.Option(1, "--sprint"),
+    sprint: int | None = typer.Option(None, "--sprint"),
     config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
     output_format: Literal["text", "json"] = typer.Option("text", "--format"),
     mock: bool = typer.Option(False, "--mock"),
@@ -314,7 +314,7 @@ def inspect_sprint(
 @app.command("surface-risk")
 def surface_risk(
     project: str = typer.Option(..., "--project"),
-    sprint: int = typer.Option(1, "--sprint"),
+    sprint: int | None = typer.Option(None, "--sprint"),
     config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
     output_format: Literal["text", "json"] = typer.Option("text", "--format"),
     mock: bool = typer.Option(False, "--mock"),
@@ -347,7 +347,7 @@ def standup_brief(
 @app.command("retro-notes")
 def retro_notes(
     project: str = typer.Option(..., "--project"),
-    sprint: int = typer.Option(1, "--sprint"),
+    sprint: int | None = typer.Option(None, "--sprint"),
     config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
     output_format: Literal["text", "json"] = typer.Option("text", "--format"),
     mock: bool = typer.Option(False, "--mock"),
@@ -414,3 +414,37 @@ def proposals_apply(
         f"[green]EXECUTED:[/green] {outcome.proposal.target_issue_key} -> "
         f"{outcome.proposal.to_account_id} (status={outcome.proposal.status})"
     )
+
+@app.command("audit")
+def audit_log(
+    proposal_id: str | None = typer.Argument(None, help="Optional proposal ID to filter by"),
+    output_format: Literal["text", "json"] = typer.Option("text", "--format"),
+) -> None:
+    """Display the append-only SQLite governance audit trail."""
+    settings = AppSettings()
+    store, _ = _get_governance_stack(settings)
+    events = store.list_audit_events(entity_id=proposal_id)
+
+    if output_format == "json":
+        typer.echo(json.dumps([e.model_dump(mode="json") for e in events], indent=2))
+        return
+
+    if not events:
+        console.print("[dim]No audit events recorded.[/dim]")
+        return
+
+    table = Table(title=f"Audit Trail ({proposal_id or 'all events'})")
+    table.add_column("Timestamp", style="dim")
+    table.add_column("Event", style="cyan")
+    table.add_column("Actor", style="green")
+    table.add_column("Entity")
+    table.add_column("Metadata")
+    for ev in events:
+        table.add_row(
+            ev.timestamp.strftime("%Y-%m-%d %H:%M:%S UTC"),
+            ev.event_type,
+            ev.actor,
+            ev.entity_id,
+            json.dumps(ev.sanitized_metadata),
+        )
+    console.print(table)

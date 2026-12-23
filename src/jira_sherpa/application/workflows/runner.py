@@ -41,10 +41,9 @@ class WorkflowRunner:
         run_id = f"run_{uuid.uuid4().hex[:8]}"
         correlation_id = f"corr_{uuid.uuid4().hex[:8]}"
         policy, loaded_from_file = self._team_repo.get_policy(req.project_key)
-        caps = self._gateway.discover_capabilities()
 
         source = WorkflowSource(
-            provider=caps.provider,
+            provider=self._gateway.provider_name,
             project_key=req.project_key,
             sprint_id=req.sprint_id,
             issue_key=req.issue_key,
@@ -98,7 +97,9 @@ class WorkflowRunner:
         )
 
     def _fetch_issues(self, req: WorkflowRequest) -> list[Issue]:
-        return self._gateway.list_sprint_issues(req.project_key, req.sprint_id or 1)
+        if req.workflow in ("triage-queue", "shape-sprint"):
+            return self._gateway.list_project_issues(req.project_key)
+        return self._gateway.list_sprint_issues(req.project_key, req.sprint_id)
 
     def _shape_sprint(
         self, req: WorkflowRequest, policy: TeamPolicy, issues: list[Issue]
@@ -163,7 +164,15 @@ class WorkflowRunner:
             if not issue.priority:
                 missing.append("priority")
 
-            action = "clarify" if missing else ("prioritize" if not is_wip(issue) else "monitor")
+            if is_done(issue):
+                action = "closed"
+            elif missing:
+                action = "clarify"
+            elif is_wip(issue):
+                action = "monitor"
+            else:
+                action = "prioritize"
+
             findings.append({
                 "issue_key": issue.key,
                 "issue_type": issue.issue_type,
@@ -179,8 +188,10 @@ class WorkflowRunner:
         self, req: WorkflowRequest, policy: TeamPolicy, issues: list[Issue]
     ) -> tuple[str, list[dict[str, Any]], list[ActionProposalPreview], list[str], str]:
         target = next((i for i in issues if i.key == req.issue_key), None)
+        if not target and req.issue_key:
+            target = self._gateway.get_issue(req.issue_key)
         if not target:
-            return f"Issue {req.issue_key} not found.", [], [], ["Issue key not in retrieved set."], "failed"
+            return f"Issue {req.issue_key} not found.", [], [], ["Issue key not found in Jira."], "failed"
 
         if not policy.members:
             return (
@@ -269,10 +280,59 @@ class WorkflowRunner:
         for issue in issues:
             by_status.setdefault(issue.status, []).append(issue.key)
 
-        findings = [{"status": k, "count": len(v), "issues": v} for k, v in by_status.items()]
-        caveats = ["Full Jira changelog history is not yet enabled; showing current status snapshot."]
-        summary = f"Progress pulse across {len(issues)} issue(s) (since={req.since or 'sprint start'})."
-        return summary, findings, [], caveats, "partial"
+        changelogs = self._gateway.get_issue_changelogs([i.key for i in issues])
+        since_dt: datetime | None = None
+        if req.since:
+            try:
+                since_dt = datetime.fromisoformat(req.since.replace("Z", "+00:00"))
+                if since_dt.tzinfo is None:
+                    since_dt = since_dt.replace(tzinfo=timezone.utc)
+            except ValueError:
+                since_dt = None
+
+        transitions: list[dict[str, Any]] = []
+        id_to_key = {i.id: i.key for i in issues}
+        transitions: list[dict[str, Any]] = []
+        for raw_id, events in changelogs.items():
+            resolved_key = id_to_key.get(raw_id, raw_id)
+            for ev in events:
+                ...
+                transitions.append({"issue_key": resolved_key, **ev})
+        for issue_key, events in changelogs.items():
+            for ev in events:
+                ev_time_str = str(ev.get("created") or "")
+                if since_dt and ev_time_str:
+                    try:
+                        ev_dt = datetime.fromisoformat(ev_time_str.replace("Z", "+00:00"))
+                    except ValueError:
+                        try:
+                            ev_dt = datetime.strptime(ev_time_str[:19], "%Y-%m-%d %H:%M:%S").replace(
+                                tzinfo=timezone.utc
+                            )
+                        except ValueError:
+                            ev_dt = None
+                    if ev_dt and ev_dt.tzinfo is None:
+                        ev_dt = ev_dt.replace(tzinfo=timezone.utc)
+                    if ev_dt and ev_dt < since_dt:
+                        continue
+                transitions.append({"issue_key": issue_key, **ev})
+
+        findings: list[dict[str, Any]] = [
+            {"status": k, "count": len(v), "issues": v} for k, v in by_status.items()
+        ]
+        if transitions:
+            findings.append({"recent_transitions": transitions})
+
+        caveats: list[str] = []
+        status = "success" if changelogs else "partial"
+        if not changelogs:
+            caveats.append("No Jira changelog entries returned; showing current status snapshot.")
+
+        summary = (
+            f"Progress pulse across {len(issues)} sprint issue(s) "
+            f"with {len(transitions)} recorded transition(s) (since={req.since or 'sprint start'})."
+        )
+        return summary, findings, [], caveats, status
 
     def _standup_brief(
         self, req: WorkflowRequest, policy: TeamPolicy, issues: list[Issue]

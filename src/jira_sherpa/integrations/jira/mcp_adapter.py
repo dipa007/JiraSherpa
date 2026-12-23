@@ -15,6 +15,11 @@ _REQUIRED_CAPABILITY_HINTS = {
     "users": ("user",),
 }
 
+_ISSUE_FIELDS = (
+    "summary,description,status,issuetype,priority,assignee,labels,"
+    "components,duedate,created,updated,customfield_10016,customfield_10020"
+)
+
 
 def _parse_mcp_json(result: Any) -> Any:
     """Extract and parse JSON text from an MCP CallToolResult."""
@@ -48,6 +53,13 @@ def _parse_dt(value: Any) -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _unwrap_field(val: Any) -> Any:
+    """Unwrap mcp-atlassian custom field wrappers like {'value': 5.0}."""
+    if isinstance(val, dict) and "value" in val:
+        return val["value"]
+    return val
+
+
 def _normalize_user(raw: Any) -> User | None:
     if not isinstance(raw, dict):
         return None
@@ -78,12 +90,12 @@ def _normalize_issue(raw: dict[str, Any], default_project: str = "") -> Issue:
     comp_raw = fields.get("components") or []
     components = [c.get("name", str(c)) if isinstance(c, dict) else str(c) for c in comp_raw]
 
-    sp_raw = fields.get("story_points")
+    sp_raw = _unwrap_field(fields.get("story_points"))
     if sp_raw is None:
-        sp_raw = fields.get("customfield_10016")  # Standard Jira Cloud story points field
+        sp_raw = _unwrap_field(fields.get("customfield_10016"))
     story_points = float(sp_raw) if sp_raw is not None else None
 
-    due_raw = fields.get("duedate") or fields.get("due_date")
+    due_raw = _unwrap_field(fields.get("duedate") or fields.get("due_date"))
     due_date = _parse_dt(due_raw) if due_raw else None
 
     return Issue(
@@ -105,10 +117,65 @@ def _normalize_issue(raw: dict[str, Any], default_project: str = "") -> Issue:
     )
 
 
+def _extract_changelog_entries(raw_data: Any) -> dict[str, list[dict[str, Any]]]:
+    """Normalize mcp-atlassian jira_batch_get_changelogs output into {issue_key: [events]}."""
+    result: dict[str, list[dict[str, Any]]] = {}
+    records: list[dict[str, Any]] = []
+
+    if isinstance(raw_data, list):
+        records = [r for r in raw_data if isinstance(r, dict)]
+    elif isinstance(raw_data, dict):
+        if isinstance(raw_data.get("results"), list):
+            records = [r for r in raw_data["results"] if isinstance(r, dict)]
+        elif isinstance(raw_data.get("issues"), list):
+            records = [r for r in raw_data["issues"] if isinstance(r, dict)]
+        else:
+            for k, v in raw_data.items():
+                if isinstance(v, list):
+                    records.append({"issue_key": k, "changelogs": v})
+
+    for rec in records:
+        key = str(rec.get("issue_key") or rec.get("key") or rec.get("issue_id") or "")
+        if not key:
+            continue
+        histories = rec.get("changelogs") or rec.get("histories") or []
+        events: list[dict[str, Any]] = []
+        for hist in histories:
+            if not isinstance(hist, dict):
+                continue
+            created = str(hist.get("created") or "")
+            author_raw = hist.get("author")
+            author = (
+                author_raw.get("display_name") or author_raw.get("displayName") or "unknown"
+                if isinstance(author_raw, dict)
+                else str(author_raw or "unknown")
+            )
+            for item in hist.get("items") or []:
+                if not isinstance(item, dict):
+                    continue
+                field = str(item.get("field") or "").lower()
+                if field in ("status", "assignee", "sprint", "story point estimate"):
+                    events.append(
+                        {
+                            "created": created,
+                            "author": author,
+                            "field": field,
+                            "from": item.get("from_string") or item.get("fromString"),
+                            "to": item.get("to_string") or item.get("toString"),
+                        }
+                    )
+        result[key] = events
+    return result
+
+
 class MCPJiraGateway(JiraGateway):
     def __init__(self, mcp_client: MCPStdioClient) -> None:
         self._mcp = mcp_client
         self._discovered_tools: list[str] = []
+
+    @property
+    def provider_name(self) -> str:
+        return "mcp-stdio"
 
     def discover_capabilities(self) -> CapabilityReport:
         try:
@@ -146,10 +213,27 @@ class MCPJiraGateway(JiraGateway):
     def get_sprint(self, sprint_id: int) -> Sprint:
         return Sprint(id=sprint_id, name=f"Sprint {sprint_id}", state="active")
 
-    def list_sprint_issues(self, project_key: str, sprint_id: int) -> list[Issue]:
-        # Use bounded JQL search for the project (covers active sprint & backlog reliably)
+    def list_project_issues(self, project_key: str) -> list[Issue]:
         jql = f"project = {project_key} ORDER BY updated DESC"
-        data = _parse_mcp_json(self._mcp.call_tool("jira_search", {"jql": jql, "limit": 50}))
+        data = _parse_mcp_json(
+            self._mcp.call_tool("jira_search", {"jql": jql, "fields": _ISSUE_FIELDS, "limit": 50})
+        )
+        raw_issues = data if isinstance(data, list) else data.get("issues", [])
+        return [_normalize_issue(item, default_project=project_key) for item in raw_issues if isinstance(item, dict)]
+
+    def list_sprint_issues(self, project_key: str, sprint_id: int | None = None) -> list[Issue]:
+        if sprint_id is not None:
+            data = _parse_mcp_json(
+                self._mcp.call_tool(
+                    "jira_get_sprint_issues",
+                    {"sprint_id": str(sprint_id), "fields": _ISSUE_FIELDS, "limit": 50},
+                )
+            )
+        else:
+            jql = f"project = {project_key} AND sprint in openSprints() ORDER BY updated DESC"
+            data = _parse_mcp_json(
+                self._mcp.call_tool("jira_search", {"jql": jql, "fields": _ISSUE_FIELDS, "limit": 50})
+            )
         raw_issues = data if isinstance(data, list) else data.get("issues", [])
         return [_normalize_issue(item, default_project=project_key) for item in raw_issues if isinstance(item, dict)]
 
@@ -169,7 +253,9 @@ class MCPJiraGateway(JiraGateway):
         return users
 
     def get_issue(self, issue_key: str) -> Issue | None:
-        data = _parse_mcp_json(self._mcp.call_tool("jira_get_issue", {"issue_key": issue_key}))
+        data = _parse_mcp_json(
+            self._mcp.call_tool("jira_get_issue", {"issue_key": issue_key, "fields": _ISSUE_FIELDS})
+        )
         if not isinstance(data, dict) or not (data.get("key") or data.get("fields")):
             return None
         return _normalize_issue(data)
@@ -183,3 +269,17 @@ class MCPJiraGateway(JiraGateway):
         if not updated:
             raise RuntimeError(f"Failed to re-fetch {issue_key} after assignment.")
         return updated
+
+    def get_issue_changelogs(self, issue_keys: list[str]) -> dict[str, list[dict[str, Any]]]:
+        if not issue_keys:
+            return {}
+        try:
+            data = _parse_mcp_json(
+                self._mcp.call_tool(
+                    "jira_batch_get_changelogs",
+                    {"issue_ids_or_keys": ",".join(issue_keys), "limit": 20},
+                )
+            )
+            return _extract_changelog_entries(data)
+        except Exception:
+            return {}

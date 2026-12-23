@@ -1,5 +1,6 @@
 # src/jira_sherpa/integrations/jira/mock.py
 from __future__ import annotations
+from typing import Any
 
 from datetime import datetime, timedelta, timezone
 from jira_sherpa.domain.models.jira import (
@@ -51,7 +52,7 @@ class MockJiraGateway(JiraGateway):
             User(account_id="acc-dev-3", display_name="Rohan Das", active=False),
         ]
 
-    def list_sprint_issues(self, project_key: str, sprint_id: int) -> list[Issue]:
+    def list_sprint_issues(self, project_key: str, sprint_id: int | None = None) -> list[Issue]:
         now = datetime.now(timezone.utc)
         users = self.list_project_users(project_key)
         return [
@@ -86,6 +87,29 @@ class MockJiraGateway(JiraGateway):
                 updated_at=now - timedelta(days=2),
             ),
         ]
+
+    @property
+    def provider_name(self) -> str:
+        return "mock"
+
+    def list_project_issues(self, project_key: str) -> list[Issue]:
+        return self.list_sprint_issues(project_key, sprint_id=None)
+
+    def get_issue_changelogs(self, issue_keys: list[str]) -> dict[str, list[dict[str, Any]]]:
+        now = datetime.now(timezone.utc)
+        sample: dict[str, list[dict[str, Any]]] = {
+            "PROJ-101": [
+                {
+                    "created": (now - timedelta(days=4)).isoformat(),
+                    "author": "Aarav Mehta",
+                    "field": "status",
+                    "from": "To Do",
+                    "to": "In Progress",
+                }
+            ]
+        }
+        return {k: sample.get(k, []) for k in issue_keys}
+    
     def __init__(self) -> None:
         now = datetime.now(timezone.utc)
         self._users = [

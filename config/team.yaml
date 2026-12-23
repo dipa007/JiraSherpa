@@ -22,6 +22,6 @@ members:
   skills: []
   component_ownership: []
   capacity_points: 10.0
-  wip_limit: 3
+  wip_limit: 4
   source: jira_mcp_sync
   updated_at: '2026-12-23T09:03:19.527319Z'

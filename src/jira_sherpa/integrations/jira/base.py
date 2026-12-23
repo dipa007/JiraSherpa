@@ -1,11 +1,17 @@
-# src/jira_sherpa/integrations/jira/base.py
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from typing import Any
+
 from jira_sherpa.domain.models.jira import CapabilityReport, Issue, Project, Sprint, User
 
 
 class JiraGateway(ABC):
+    @property
+    @abstractmethod
+    def provider_name(self) -> str:
+        raise NotImplementedError
+
     @abstractmethod
     def discover_capabilities(self) -> CapabilityReport:
         raise NotImplementedError
@@ -19,7 +25,11 @@ class JiraGateway(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def list_sprint_issues(self, project_key: str, sprint_id: int) -> list[Issue]:
+    def list_sprint_issues(self, project_key: str, sprint_id: int | None = None) -> list[Issue]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def list_project_issues(self, project_key: str) -> list[Issue]:
         raise NotImplementedError
 
     @abstractmethod
@@ -32,4 +42,8 @@ class JiraGateway(ABC):
 
     @abstractmethod
     def assign_issue(self, issue_key: str, account_id: str) -> Issue:
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_issue_changelogs(self, issue_keys: list[str]) -> dict[str, list[dict[str, Any]]]:
         raise NotImplementedError

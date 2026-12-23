@@ -74,7 +74,7 @@ class MutationExecutor:
             )
 
         # 3. Re-run deterministic WIP & eligibility policy check
-        sprint_issues = self._gateway.list_sprint_issues(policy.project_key, sprint_id=1)
+        sprint_issues = self._gateway.list_sprint_issues(policy.project_key, sprint_id=None)
         workloads = calculate_member_workloads(sprint_issues, policy)
         ranked = self._assignment.rank_candidates(live_issue, policy, workloads)
         target_candidate = next(
