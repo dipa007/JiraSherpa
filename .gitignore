@@ -9,3 +9,10 @@ __pycache__/
 .venv/
 dist/
 build/
+
+.env
+data/*.db
+dist/
+build/
+*.egg-info/
+__pycache__/

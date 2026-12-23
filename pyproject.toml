@@ -25,6 +25,7 @@ dev = [
 
 [project.scripts]
 jsherpa = "jira_sherpa.cli.main:app"
+jira-sherpa = "jira_sherpa.cli.main:app"
 
 [build-system]
 requires = ["hatchling"]
@@ -32,6 +33,9 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/jira_sherpa"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"src/jira_sherpa/web/static/index.html" = "jira_sherpa/web/static/index.html"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -55,3 +59,4 @@ dependencies = [
 dev = [
     "httpx>=0.29.0",
 ]
+

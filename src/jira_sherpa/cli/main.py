@@ -6,6 +6,9 @@ from datetime import datetime, timezone
 from typing import Literal
 
 import os
+import os
+import shlex
+import shutil
 
 import secrets
 from pathlib import Path
@@ -160,9 +163,15 @@ def doctor(
 
     if not mock:
         if not settings.jira_site_url:
-            issues.append("JIRA_SITE_URL is not configured.")
+            issues.append("JIRA_SITE_URL is not configured. Run `jsherpa start` to configure in your browser.")
         if not settings.mcp_server_command:
-            issues.append("MCP_SERVER_COMMAND is not configured.")
+            issues.append("MCP_SERVER_COMMAND is not configured. Run `jsherpa start` to configure in your browser.")
+        else:
+            executable = shlex.split(settings.mcp_server_command, posix=os.name != "nt")[0].strip('"')
+            if not shutil.which(executable):
+                issues.append(
+                    f"MCP executable '{executable}' not found on PATH. Install uv (https://docs.astral.sh/uv/) or update the MCP command in Setup."
+                )
 
     if settings.write_mode_enabled and not settings.approval_secret:
         issues.append("WRITE_MODE_ENABLED=true requires APPROVAL_SECRET to be set.")

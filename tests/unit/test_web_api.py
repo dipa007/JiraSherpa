@@ -105,3 +105,55 @@ def test_web_health_and_ask_endpoints(tmp_path, monkeypatch):
     audit = client.get("/api/audit")
     assert audit.status_code == 200
     assert isinstance(audit.json(), list)
+
+def test_strict_llm_key_check_project_switch_and_reset(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("JSHERPA_IGNORE_DOTENV", "1")
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+
+    client = TestClient(create_app(mock=False))
+
+    # 1. Missing LLM key must fail cleanly (no silent fallback)
+    bad_ping = client.post(
+        "/api/setup/test-llm",
+        json={"llm_provider": "deepseek", "llm_api_key": ""},
+    )
+    assert bad_ping.status_code == 400
+    assert "No API key" in bad_ping.json()["detail"] or "Enter an API key" in bad_ping.json()["detail"]
+
+    # 2. Save config with DeepSeek key, then ensure Groq cannot reuse DeepSeek's key
+    saved = client.post(
+        "/api/setup/save",
+        json={
+            "jira_site_url": "https://acme.atlassian.net",
+            "jira_username": "lead@acme.com",
+            "jira_api_token": "ATATT-test-1234",
+            "default_project": "ALPHA",
+            "llm_provider": "deepseek",
+            "llm_api_key": "sk-deepseek-9999",
+            "write_mode_enabled": False,
+            "sync_team": False,
+        },
+    )
+    assert saved.status_code == 200
+
+    cross_provider = client.post(
+        "/api/setup/test-llm",
+        json={"llm_provider": "groq", "llm_api_key": ""},
+    )
+    assert cross_provider.status_code == 400
+    assert "belongs to 'deepseek'" in cross_provider.json()["detail"]
+
+    # 3. Switch project and verify known_projects tracks both
+    switched = client.post("/api/projects/switch", json={"project_key": "BETA", "sync_team": False})
+    assert switched.status_code == 200
+    assert switched.json()["current"] == "BETA"
+    assert set(switched.json()["projects"]) == {"ALPHA", "BETA"}
+
+    # 4. Reset clears config & secrets cleanly
+    reset = client.post("/api/setup/reset", json={"include_db": True, "delete_local_dotenv": False})
+    assert reset.status_code == 200
+    status_after = client.get("/api/setup/status").json()
+    assert status_after["configured"] is False
+    assert status_after["llm_key_set"] is False
