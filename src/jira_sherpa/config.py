@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
+from typing import Any
 
-from pydantic import Field, SecretStr
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from jira_sherpa.persistence.user_config import UserConfigStore
 
 
 class AppSettings(BaseSettings):
@@ -14,16 +16,17 @@ class AppSettings(BaseSettings):
         extra="ignore",
     )
 
-    app_env: Literal["development", "integration", "demo", "production"] = "development"
+    app_env: str = "development"
     app_log_level: str = "INFO"
 
-    jsherpa_team_config: Path = Field(default=Path("./config/team.yaml"))
+    jsherpa_team_config: Path = Path("./config/team.yaml")
     jsherpa_db_url: str = "sqlite:///./data/jira_sherpa.db"
 
     jira_site_url: str | None = None
     jira_username: str | None = None
     jira_api_token: SecretStr | None = None
     mcp_server_command: str | None = None
+    default_project: str | None = None
 
     llm_provider: str = "mock"
     llm_api_key: SecretStr | None = None
@@ -31,17 +34,71 @@ class AppSettings(BaseSettings):
     llm_model: str | None = None
 
     approval_secret: SecretStr | None = None
-    authorized_approvers: str = ""
+    authorized_approvers: str | None = None
     write_mode_enabled: bool = False
 
-    def approver_allowlist(self) -> list[str]:
-        return [a.strip() for a in self.authorized_approvers.split(",") if a.strip()]
+    def model_post_init(self, __context: Any) -> None:
+        store = UserConfigStore()
+        if not store.exists():
+            return
 
-    def redacted_summary(self) -> dict[str, object]:
+        uc = store.load()
+        non_secret_fields = (
+            "jira_site_url",
+            "jira_username",
+            "mcp_server_command",
+            "default_project",
+            "llm_provider",
+            "llm_model",
+            "llm_base_url",
+            "authorized_approvers",
+            "write_mode_enabled",
+        )
+        for field_name in non_secret_fields:
+            if field_name not in self.model_fields_set:
+                val = getattr(uc, field_name)
+                if val is not None:
+                    setattr(self, field_name, val)
+
+        if "jsherpa_db_url" not in self.model_fields_set:
+            store.base_dir.mkdir(parents=True, exist_ok=True)
+            self.jsherpa_db_url = f"sqlite:///{store.db_path.as_posix()}"
+
+        for secret_field in ("jira_api_token", "llm_api_key", "approval_secret"):
+            if secret_field not in self.model_fields_set:
+                secret_val = store.get_secret(secret_field)
+                if secret_val:
+                    setattr(self, secret_field, SecretStr(secret_val))
+
+    def approver_allowlist(self) -> set[str]:
+        if not self.authorized_approvers:
+            return set()
+        return {item.strip() for item in self.authorized_approvers.split(",") if item.strip()}
+
+    def resolve_team_config(self, project_key: str, cli_override: Path | None = None) -> Path:
+        if cli_override is not None:
+            return cli_override
+        if "jsherpa_team_config" in self.model_fields_set:
+            return self.jsherpa_team_config
+        store = UserConfigStore()
+        if store.exists():
+            return store.team_config_path(project_key)
+        return self.jsherpa_team_config
+
+    def redacted_summary(self) -> dict[str, Any]:
+        store = UserConfigStore()
+        team_path = (
+            self.resolve_team_config(self.default_project)
+            if self.default_project
+            else self.jsherpa_team_config
+        )
         return {
             "app_env": self.app_env,
-            "team_config_path": str(self.jsherpa_team_config),
-            "team_config_exists": self.jsherpa_team_config.exists(),
+            "user_config_dir": str(store.base_dir),
+            "user_config_exists": store.exists(),
+            "default_project": self.default_project or "<unset>",
+            "team_config_path": str(team_path),
+            "team_config_exists": team_path.exists(),
             "db_url": self.jsherpa_db_url,
             "jira_site_url": self.jira_site_url or "<unset>",
             "mcp_server_configured": bool(self.mcp_server_command),

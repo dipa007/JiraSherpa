@@ -59,20 +59,33 @@ def _build_llm(settings: AppSettings, mock: bool) -> LLMAdapter:
         console.print(f"[red]LLM CONFIG ERROR:[/red] {exc}")
         raise typer.Exit(code=2)
 
+def _resolve_project(project: str | None, settings: AppSettings, mock: bool) -> str:
+    if project:
+        return project
+    if settings.default_project:
+        return settings.default_project
+    if mock:
+        return "PROJ"
+    console.print(
+        "[red]PROJECT REQUIRED:[/red] Pass [bold]--project <KEY>[/bold] or set a default project via [bold]jsherpa start[/bold]."
+    )
+    raise typer.Exit(code=2)
+
 
 
 
 def _run_workflow_cli(
     req: WorkflowRequest,
-    config: Path,
+    config: Path | None,
     mock: bool,
     output_format: Literal["text", "json"],
 ) -> None:
     settings = AppSettings()
     gateway = _build_gateway(settings, mock)
     llm = _build_llm(settings, mock)
+    team_path = settings.resolve_team_config(req.project_key, config)
 
-    runner = WorkflowRunner(gateway=gateway, team_repo=TeamConfigRepository(config), llm=llm)
+    runner = WorkflowRunner(gateway=gateway, team_repo=TeamConfigRepository(team_path), llm=llm)
     result: WorkflowResult = runner.run(req)
 
     saved_ids: list[str] = []
@@ -236,124 +249,135 @@ def setup(
 
 @app.command()
 def init(
-    project: str = typer.Option(..., "--project", help="Jira project key (e.g. PROJ)"),
-    config: Path = typer.Option(Path("./config/team.yaml"), "--config", help="Team YAML path"),
+    project: str | None = typer.Option(None, "--project", help="Jira project key (defaults to saved project)"),
+    config: Path | None = typer.Option(None, "--config", help="Team YAML path"),
     sync: bool = typer.Option(False, "--sync", help="Merge new Jira users without overwriting skills/WIP"),
     mock: bool = typer.Option(False, "--mock", help="Use deterministic mock Jira data"),
 ) -> None:
-    """Auto-generate or sync config/team.yaml from Jira project users."""
+    """Auto-generate or sync team policy from Jira project users."""
     settings = AppSettings()
+    resolved_project = _resolve_project(project, settings, mock)
     gateway = _build_gateway(settings, mock)
+    team_path = settings.resolve_team_config(resolved_project, config)
 
-    users = gateway.list_project_users(project)
-    repo = TeamConfigRepository(config)
-    policy = repo.build_or_sync_from_users(project_key=project, users=users, sync=sync)
+    users = gateway.list_project_users(resolved_project)
+    repo = TeamConfigRepository(team_path)
+    policy = repo.build_or_sync_from_users(project_key=resolved_project, users=users, sync=sync)
     saved_path = repo.save_policy(policy)
 
     console.print(
         f"[green]Initialized team policy:[/green] {saved_path} "
-        f"({len(policy.members)} members synced for {project})"
+        f"({len(policy.members)} members synced for {resolved_project})"
     )
 
 
 
 @app.command("shape-sprint")
 def shape_sprint(
-    project: str = typer.Option(..., "--project"),
+    project: str | None = typer.Option(None, "--project"),
     sprint: int | None = typer.Option(None, "--sprint"),
-    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    config: Path | None = typer.Option(None, "--config"),
     output_format: Literal["text", "json"] = typer.Option("text", "--format"),
     mock: bool = typer.Option(False, "--mock"),
 ) -> None:
-    _run_workflow_cli(WorkflowRequest(workflow="shape-sprint", project_key=project, sprint_id=sprint), config, mock, output_format)
+    resolved_project = _resolve_project(project, AppSettings(), mock)
+    _run_workflow_cli(WorkflowRequest(workflow="shape-sprint", project_key=resolved_project, sprint_id=sprint), config, mock, output_format)
 
 
 @app.command("triage-queue")
 def triage_queue(
-    project: str = typer.Option(..., "--project"),
-    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    project: str | None = typer.Option(None, "--project"),
+    config: Path | None = typer.Option(None, "--config"),
     output_format: Literal["text", "json"] = typer.Option("text", "--format"),
     mock: bool = typer.Option(False, "--mock"),
 ) -> None:
-    _run_workflow_cli(WorkflowRequest(workflow="triage-queue", project_key=project), config, mock, output_format)
+    resolved_project = _resolve_project(project, AppSettings(), mock)
+    _run_workflow_cli(WorkflowRequest(workflow="triage-queue", project_key=resolved_project), config, mock, output_format)
 
 
 @app.command("suggest-owner")
 def suggest_owner(
     issue: str = typer.Option(..., "--issue"),
-    project: str = typer.Option("PROJ", "--project"),
-    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    project: str | None = typer.Option(None, "--project"),
+    config: Path | None = typer.Option(None, "--config"),
     output_format: Literal["text", "json"] = typer.Option("text", "--format"),
     mock: bool = typer.Option(False, "--mock"),
 ) -> None:
-    _run_workflow_cli(WorkflowRequest(workflow="suggest-owner", project_key=project, issue_key=issue), config, mock, output_format)
+    resolved_project = _resolve_project(project, AppSettings(), mock)
+    _run_workflow_cli(WorkflowRequest(workflow="suggest-owner", project_key=resolved_project, issue_key=issue), config, mock, output_format)
 
 
 @app.command("balance-load")
 def balance_load(
-    project: str = typer.Option(..., "--project"),
+    project: str | None = typer.Option(None, "--project"),
     sprint: int | None = typer.Option(None, "--sprint"),
     dry_run: bool = typer.Option(True, "--dry-run/--no-dry-run"),
-    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    config: Path | None = typer.Option(None, "--config"),
     output_format: Literal["text", "json"] = typer.Option("text", "--format"),
     mock: bool = typer.Option(False, "--mock"),
 ) -> None:
-    _run_workflow_cli(WorkflowRequest(workflow="balance-load", project_key=project, sprint_id=sprint, dry_run=dry_run), config, mock, output_format)
+    resolved_project = _resolve_project(project, AppSettings(), mock)
+    _run_workflow_cli(WorkflowRequest(workflow="balance-load", project_key=resolved_project, sprint_id=sprint, dry_run=dry_run), config, mock, output_format)
 
 
 @app.command("inspect-sprint")
 def inspect_sprint(
-    project: str = typer.Option(..., "--project"),
+    project: str | None = typer.Option(None, "--project"),
     sprint: int | None = typer.Option(None, "--sprint"),
-    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    config: Path | None = typer.Option(None, "--config"),
     output_format: Literal["text", "json"] = typer.Option("text", "--format"),
     mock: bool = typer.Option(False, "--mock"),
 ) -> None:
-    _run_workflow_cli(WorkflowRequest(workflow="inspect-sprint", project_key=project, sprint_id=sprint), config, mock, output_format)
+    resolved_project = _resolve_project(project, AppSettings(), mock)
+    _run_workflow_cli(WorkflowRequest(workflow="inspect-sprint", project_key=resolved_project, sprint_id=sprint), config, mock, output_format)
 
 
 @app.command("surface-risk")
 def surface_risk(
-    project: str = typer.Option(..., "--project"),
+    project: str | None = typer.Option(None, "--project"),
     sprint: int | None = typer.Option(None, "--sprint"),
-    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    config: Path | None = typer.Option(None, "--config"),
     output_format: Literal["text", "json"] = typer.Option("text", "--format"),
     mock: bool = typer.Option(False, "--mock"),
 ) -> None:
-    _run_workflow_cli(WorkflowRequest(workflow="surface-risk", project_key=project, sprint_id=sprint), config, mock, output_format)
+    resolved_project = _resolve_project(project, AppSettings(), mock)
+    _run_workflow_cli(WorkflowRequest(workflow="surface-risk", project_key=resolved_project, sprint_id=sprint), config, mock, output_format)
 
 
 @app.command("progress-pulse")
 def progress_pulse(
-    project: str = typer.Option(..., "--project"),
+    project: str | None = typer.Option(None, "--project"),
     since: str | None = typer.Option(None, "--since"),
-    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    config: Path | None = typer.Option(None, "--config"),
     output_format: Literal["text", "json"] = typer.Option("text", "--format"),
     mock: bool = typer.Option(False, "--mock"),
 ) -> None:
-    _run_workflow_cli(WorkflowRequest(workflow="progress-pulse", project_key=project, since=since), config, mock, output_format)
+    resolved_project = _resolve_project(project, AppSettings(), mock)
+    _run_workflow_cli(WorkflowRequest(workflow="progress-pulse", project_key=resolved_project, since=since), config, mock, output_format)
 
 
 @app.command("standup-brief")
 def standup_brief(
-    project: str = typer.Option(..., "--project"),
+    project: str | None = typer.Option(None, "--project"),
     target_date: str | None = typer.Option(None, "--date"),
-    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    config: Path | None = typer.Option(None, "--config"),
     output_format: Literal["text", "json"] = typer.Option("text", "--format"),
     mock: bool = typer.Option(False, "--mock"),
 ) -> None:
-    _run_workflow_cli(WorkflowRequest(workflow="standup-brief", project_key=project, target_date=target_date), config, mock, output_format)
+    resolved_project = _resolve_project(project, AppSettings(), mock)
+    _run_workflow_cli(WorkflowRequest(workflow="standup-brief", project_key=resolved_project, target_date=target_date), config, mock, output_format)
 
 
 @app.command("retro-notes")
 def retro_notes(
-    project: str = typer.Option(..., "--project"),
+    project: str | None = typer.Option(None, "--project"),
     sprint: int | None = typer.Option(None, "--sprint"),
-    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    config: Path | None = typer.Option(None, "--config"),
     output_format: Literal["text", "json"] = typer.Option("text", "--format"),
     mock: bool = typer.Option(False, "--mock"),
 ) -> None:
-    _run_workflow_cli(WorkflowRequest(workflow="retro-notes", project_key=project, sprint_id=sprint), config, mock, output_format)
+    resolved_project = _resolve_project(project, AppSettings(), mock)
+    _run_workflow_cli(WorkflowRequest(workflow="retro-notes", project_key=resolved_project, sprint_id=sprint), config, mock, output_format)
 
 
 @proposals_app.command("show")
@@ -387,15 +411,17 @@ def proposals_approve(
 @proposals_app.command("apply")
 def proposals_apply(
     proposal_id: str = typer.Argument(..., help="Proposal ID"),
-    project: str = typer.Option("PROJ", "--project"),
-    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    project: str | None = typer.Option(None, "--project"),
+    config: Path | None = typer.Option(None, "--config"),
     mock: bool = typer.Option(False, "--mock"),
 ) -> None:
     """Verify approval, revalidate live Jira state, and execute the approved assignment."""
     settings = AppSettings()
+    resolved_project = _resolve_project(project, settings, mock)
     gateway = _build_gateway(settings, mock)
     store, gov = _get_governance_stack(settings)
-    policy, _ = TeamConfigRepository(config).get_policy(project)
+    team_path = settings.resolve_team_config(resolved_project, config)
+    policy, _ = TeamConfigRepository(team_path).get_policy(resolved_project)
     executor = MutationExecutor(
         gateway=gateway,
         store=store,
@@ -453,13 +479,14 @@ def audit_log(
 @app.command("ask")
 def ask(
     question: str = typer.Argument(..., help="Natural-language question for Jira Sherpa"),
-    project: str = typer.Option(..., "--project", help="Jira project key (e.g. SHERPA)"),
-    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    project: str | None = typer.Option(None, "--project"),
+    config: Path | None = typer.Option(None, "--config"),
     output_format: Literal["text", "json"] = typer.Option("text", "--format"),
     mock: bool = typer.Option(False, "--mock"),
 ) -> None:
     """Route a natural-language question to a safe, read-only or gated workflow."""
     settings = AppSettings()
+    resolved_project = _resolve_project(project, settings, mock)
     llm = _build_llm(settings, mock)
     decision = IntentRouter(llm).route(question)
 
@@ -476,17 +503,18 @@ def ask(
 
     req = WorkflowRequest(
         workflow=decision.workflow,
-        project_key=project,
+        project_key=resolved_project,
         issue_key=decision.issue_key,
         since=decision.since,
     )
     _run_workflow_cli(req, config, mock, output_format)
 
+
 @app.command("serve")
 def serve(
     host: str = typer.Option("127.0.0.1", "--host", help="Bind host"),
     port: int = typer.Option(8000, "--port", help="Bind port"),
-    config: Path = typer.Option(Path("./config/team.yaml"), "--config"),
+    config: Path | None = typer.Option(None, "--config"),
     mock: bool = typer.Option(False, "--mock", help="Run web UI against mock Jira/LLM"),
 ) -> None:
     """Start the Jira Sherpa FastAPI web UI and control-plane API."""
@@ -497,4 +525,8 @@ def serve(
         f"[green]Starting Jira Sherpa UI[/green] at http://{host}:{port} "
         f"(mode={'mock' if mock else 'live'})"
     )
-    uvicorn.run(create_app(mock=mock, config_path=config), host=host, port=port)
+    uvicorn.run(
+        create_app(mock=mock, config_path=config or Path("./config/team.yaml")),
+        host=host,
+        port=port,
+    )

@@ -1,0 +1,5 @@
+Step 1 — Unified Local Config & Keychain Layer: Add keyring, create src/jira_sherpa/persistence/user_config.py (~/.jira-sherpa/ + OS keychain + auto APPROVAL_SECRET), and wire AppSettings + optional --project in cli/main.py so CLI and Web UI share one config.
+
+Step 2 — Browser Setup Wizard + Team WIP Editor + Local Token Security: Add /api/setup/*, /api/team, the /setup wizard UI in index.html, and jsherpa start (auto-opens browser on 127.0.0.1:8765 with session token protection).
+
+Step 3 — Packaging & Distribution Check: Configure pyproject.toml static asset bundling, build a local wheel (uv build), and test installing it cleanly via uv tool install from outside E:\JiraSherpa to verify a real new-user experience from scratch.
